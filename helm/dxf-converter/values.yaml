@@ -2,7 +2,7 @@ image:
   repository: dwilson2547/dxf-converter
   # A release from CHANGELOG.md. Bumping this is how a release reaches the
   # cluster; :latest is pushed too, but the chart doesn't follow it.
-  tag: "3.0.1"
+  tag: "3.1.0"
   pullPolicy: IfNotPresent
 
 # Public (Traefik pubsecure, letsencrypt-prod, external-dns): anyone can
