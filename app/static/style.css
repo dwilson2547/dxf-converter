@@ -314,3 +314,17 @@ button.danger.small { width: auto; }
 .admin-table .actions button { width: auto; margin: 0; }
 .admin-table .actions .error-strip { flex-basis: 100%; margin-top: 4px; }
 .loading-row { color: var(--muted); padding: 1rem 8px; display: flex; align-items: center; gap: 8px; }
+
+/* --- quilt stencil --- */
+.st-solid { fill: rgba(240, 181, 74, 0.16); stroke: #f0b54a; fill-rule: evenodd; pointer-events: none; }
+.st-sewn { fill: none; stroke: #ff5fa2; pointer-events: none; }
+.st-label { fill: #f0b54a; font-weight: 700; pointer-events: none; }
+.st-results { margin: 8px 0; }
+.st-results:empty { display: none; }
+.st-shape { padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.st-shape .st-head { display: flex; justify-content: space-between; gap: 8px; }
+.st-shape select { margin-top: 4px; }
+.st-shape .ok { color: var(--ok); }
+.st-shape .warn { color: #e0a33e; }
+.st-downloads { display: flex; gap: 8px; }
+.st-downloads button { flex: 1; }

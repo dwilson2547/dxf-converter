@@ -496,6 +496,7 @@ function render() {
     g.appendChild(line);
   });
   if (cmp && cmp.flip) drawCompare(true);
+  if (typeof renderStencilOverlay === 'function') renderStencilOverlay(g, k);
 
   // Vertices of the selection only — all of them at once is unreadable.
   if ($('showVerts').checked) {

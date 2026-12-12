@@ -1,5 +1,5 @@
 {{- with .Values.heavyRateLimit }}
-# Stricter per-visitor limit on the expensive anonymous routes (upload, convert),
+# Stricter per-visitor limit on the expensive anonymous routes (upload, convert, stencil),
 # on top of the cluster-wide public limits on Traefik's pubsecure entrypoint.
 # Keyed like those: depth 1 = the visitor Cloudflare appended to X-Forwarded-For.
 apiVersion: traefik.io/v1alpha1
@@ -35,7 +35,7 @@ spec:
     - host: {{ $.Values.ingress.host }}
       http:
         paths:
-          {{- range list "/api/upload" "/api/convert/" }}
+          {{- range list "/api/upload" "/api/convert/" "/api/stencil/" }}
           - path: {{ . }}
             pathType: Prefix
             backend:

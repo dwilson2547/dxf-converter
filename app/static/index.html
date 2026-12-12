@@ -181,6 +181,37 @@
       <p class="hint warn" id="editWarn" hidden>You have hand edits: Re-detect asks first, and Undo brings them back.</p>
     </section>
 
+    <section id="stencilPanel">
+      <h2>Quilt stencil</h2>
+      <p class="hint">Select the shapes to sew (click a line, or <kbd>Shift</kbd>+drag a box
+         round a shape), then <em>Preview</em>. The foot rides the stencil's edge and the
+         needle sews the offset away from it.</p>
+      <label>Units
+        <select id="stUnits">
+          <option value="in">inches</option>
+          <option value="mm">millimetres</option>
+        </select></label>
+      <label>Needle offset <span class="muted">(needle to edge of foot)</span>
+        <input type="number" id="stOffset" min="0" step="any"></label>
+      <label>Stencil
+        <select id="stKind">
+          <option value="both">Both — compare them</option>
+          <option value="inside">Inside — foot rides inside a window</option>
+          <option value="outside">Outside — foot rides around the shape</option>
+        </select></label>
+      <label>Thickness
+        <input type="number" id="stThick" min="0" step="any"></label>
+      <label id="stBorderRow">Plate border <span class="muted">(round an inside window)</span>
+        <input type="number" id="stBorder" min="0" step="any"></label>
+      <button id="stPreview">Preview</button>
+      <div class="error-strip" id="stencilErr" hidden></div>
+      <div id="stResults" class="st-results"></div>
+      <div class="st-downloads">
+        <button id="st3mf" class="primary" disabled>Download 3MF</button>
+        <button id="stDxf" disabled>Download DXF</button>
+      </div>
+    </section>
+
     <section>
       <h2>Export</h2>
       <p class="hint">Exports at the size shown under Result. To change it, set
@@ -224,6 +255,7 @@
 <script src="ui.js"></script>
 <script src="api.js"></script>
 <script src="app.js"></script>
+<script src="stencil.js"></script>
 <script src="scans.js"></script>
 <script src="admin.js"></script>
 </body>
