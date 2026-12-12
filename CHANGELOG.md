@@ -4,6 +4,20 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+## 3.3.0 — 2026-12-12
+
+### Fixed
+- **A faded spot in a printed line lost the shape's inside and outside edges.** The ink of the
+  tree outline on a real template faded at one point, breaking its line, so outline mode traced
+  one thin loop round the line and the stencil step had no shape to use. *Close gaps* joined it,
+  but only if you knew to set it, and it also bridges every other near miss on the page.
+
+### Added
+- **Mend breaks** (on by default, 1 mm; `--mend-breaks-mm`, under Advanced in the editor). Joins
+  a break in a line only where the join closes a loop round at least 20 mm² of paper, with at
+  most three joins per loop. Dashes, lettering and shapes that nearly touch are left as they
+  are. The editor circles each join and counts them in the stats.
+
 ## 3.2.0 — 2026-12-12
 
 ### Added

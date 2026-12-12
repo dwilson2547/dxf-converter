@@ -44,8 +44,10 @@ twice the offset are lost; inside, notches come back rounded. So the preview dra
 (orange) and the line the machine will actually sew (pink dashes), says how far that line strays
 from the shape, and picks the closer stencil per shape; change it or leave a shape out. **Download
 3MF** gives one named, closed solid per stencil at the chosen thickness, laid out apart, for
-Bambu Studio (or any slicer); **Download DXF** gives the outlines. If a selected shape is skipped
-as "not enclosing anything", its line has a hairline break: raise *Close gaps* and Re-detect.
+Bambu Studio (or any slicer); **Download DXF** gives the outlines. Bambu Studio says the file is
+"not from Bambu Lab" and loads geometry only: expected, there is nothing else in it. If a selected
+shape is skipped as "not enclosing anything", its line has a break that *Mend breaks* didn't join:
+raise *Mend breaks* (under Advanced) and Re-detect.
 
 ### Accounts and saved scans
 
@@ -117,6 +119,14 @@ into that band, any that comes within 1 mm of the scan's edge, stays within thre
 has most of its ink inside the band goes. A drawing that only swings into the band (a template
 printed close to the paper's edge) does none of those and stays. Anything that survives both still has to clear `--min-length-mm` of actual traced length.
 
+**Faded spots are mended, near misses are not.** Ink fades in places on a printed template, and a
+break a fraction of a millimetre wide turns a ring into one thin loop round its line, with no
+inside or outside edge. A closing would bridge it, but it would also bridge every dash, letter and
+pair of shapes that nearly touch. So joins are only proposed (by a closing, and by a stroke between
+line ends that face each other up to `--mend-breaks-mm` apart), and a join is kept only if it
+splits paper that was one region into two pieces of at least 20 mm² each, with at most three
+joins per loop and no join bigger than a gap. The editor circles each join (amber, dashed).
+
 **Crossings stay continuous** (centreline mode). Skeletonising cuts every stroke where another
 stroke touches it. The pieces are rejoined by pairing branches whose tangents run straight through,
 so a curve crossing another comes out as one path and a loop that touches something still closes.
@@ -145,6 +155,8 @@ what's on screen without re-detecting, so hand edits are kept (and it's undoable
 | `--scale` | `1.0` | Correction factor for the finished geometry |
 | `--flatten-mm` | `3.0` | Divides out paper tone and scanner shading. Must exceed stroke width |
 | `--threshold` | `otsu` | `otsu`, `adaptive` (uneven lighting), or `fixed` |
+| `--mend-breaks-mm` | `1.0` | Joins a break up to this wide where that closes a loop round a shape. `0` disables |
+| `--close-gaps-mm` | `0` | Bridges every gap this small, everywhere (a closing). Blunter than mending |
 | `--border-margin-mm` | `3.0` | Rejects edge stripes: shapes in this band that touch the edge, hug it, or sit mostly in it |
 | `--min-area-mm2` | `0.30` | Speck pre-filter |
 | `--min-length-mm` | `6.0` | The real "lines only" rule. Raise to be more aggressive |
@@ -223,9 +235,10 @@ low-resolution photo.
 - **Real geometry vanished** — it was probably shorter than `--min-length-mm`; lower it. The red
   boxes in the preview tell you which rule fired.
 - **A shape comes out as one loop round both edges of its line** (outline mode) — the line has a
-  hairline break, so it never encloses anything. `--close-gaps-mm 0.3` (*Close gaps* under
-  Advanced) joins it, and you get the two edges as separate paths. Printed templates do this
-  at sharp tips.
+  break (a faded spot), so it never encloses anything. *Mend breaks* joins breaks up to 1 mm by
+  default; a wider one needs `--mend-breaks-mm` raised (*Mend breaks* under Advanced, up to 2 mm
+  there). If it still won't join, the join failed a safety rule (it closed less than 20 mm², or
+  the loop needed more than three joins): `--close-gaps-mm` forces it.
 - **Sketch too heavy in Onshape** — raise `--simplify-mm` to 0.1–0.2.
 
 ## Tests
@@ -299,8 +312,8 @@ Check what's running with `curl https://dxf-converter.danwils.com/api/version`.
 
 ## Status
 
-3.2.0: quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
-compare, admin panel; scan and photo modes; 175 tests passing (plus one opt-in test against the real bucket).
+3.3.0: faded breaks mended; quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
+compare, admin panel; scan and photo modes; 187 tests passing (plus one opt-in test against the real bucket).
 Where it's heading (signs, a guided flow): [`docs/plans/2026-12-12-print-workflow.md`](docs/plans/2026-12-12-print-workflow.md).
 
 Nothing persists across a restart — uploads live in a temp directory (an `emptyDir` in the

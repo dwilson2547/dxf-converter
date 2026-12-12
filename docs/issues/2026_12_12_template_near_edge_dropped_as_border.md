@@ -37,9 +37,10 @@ self-review of the first version (edge contact had to be exact, no zone rule) fo
 
 ## Also seen on this scan
 In outline mode the tree came back as one loop running round both edges of its printed line: the
-line has hairline breaks at sharp tips, so it never encloses an inside. A 3 px (0.25 mm) closing
-seals it; *Close gaps* 0.3 mm gives inner and outer edges as separate paths. The default stays 0
-(it would change every pen tracing); the README's trouble list says when to use it.
+line has a break, so it never encloses an inside. *Close gaps* 0.3 mm gives inner and outer edges
+as separate paths. (Corrected later: the break is one faded spot in the line, not the sharp tips,
+and 3.3.0 mends it by default; see
+[2026_12_12_faded_break_lost_both_edges.md](2026_12_12_faded_break_lost_both_edges.md).)
 
 ## Check next time
 When a big shape vanishes, open *Removed*: a red box around most of the page means the border
