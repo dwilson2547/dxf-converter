@@ -18,12 +18,13 @@ import uuid
 
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dxfconv import __version__                              # noqa: E402
+from dxfconv import __version__, pdf                         # noqa: E402
 from app import accounts, admin_api, oidc, scans             # noqa: E402
 from app.editing import (ALLOWED, MAX_BYTES, WORKDIR, ExportRequest,  # noqa: E402
                          Settings, convert_file, export_response, make_room,
@@ -68,6 +69,14 @@ async def upload(file: UploadFile = File(...)):
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "file too large (60 MB max)")
 
+    pdf_pages = None
+    if ext == ".pdf":
+        try:
+            page = await run_in_threadpool(pdf.render_first_page, data)
+        except pdf.PdfError as e:
+            raise HTTPException(400, str(e))
+        data, ext, pdf_pages = page.png, ".png", page.pages
+
     make_room(len(data))
     upload_id = uuid.uuid4().hex
     folder = os.path.join(WORKDIR, upload_id)
@@ -76,7 +85,8 @@ async def upload(file: UploadFile = File(...)):
         fh.write(data)
 
     return {"id": upload_id, "name": file.filename,
-            "suggested_source": _suggest_source(data)}
+            "suggested_source": _suggest_source(data),
+            "pdf_pages": pdf_pages}
 
 
 def _suggest_source(data: bytes) -> str:

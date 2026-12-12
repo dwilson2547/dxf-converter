@@ -156,6 +156,7 @@ async function upload(file) {
   syncLabels();
   renderInks();
   $('fileName').textContent = data.name;
+  if (data.pdf_pages > 1) toast(`Using page 1 of ${data.pdf_pages} — save the page you want as its own PDF to use another`);
   // The export is named after the file unless the user changes it.
   $('expName').value = (data.name || 'profile').replace(/\.[^.]+$/, '')
     .replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'profile';

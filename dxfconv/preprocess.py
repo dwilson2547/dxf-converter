@@ -88,12 +88,11 @@ def clean(bw: np.ndarray, cfg, px_per_mm: float):
 
     n, labels, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
     keep = np.zeros(n, dtype=bool)
+    in_band = _ink_in_band(labels, n, margin)
 
     for i in range(1, n):
         x, y, cw, ch, area = stats[i, :5]
-        touches_border = (x < margin or y < margin or
-                          x + cw > w - margin or y + ch > h - margin)
-        if touches_border:
+        if _is_border_artifact(x, y, cw, ch, area, in_band[i], w, h, margin):
             report["dropped_border"] += 1
             report["rejects"].append(
                 {"reason": "border", "bbox": [int(x), int(y), int(cw), int(ch)],
@@ -109,6 +108,36 @@ def clean(bw: np.ndarray, cfg, px_per_mm: float):
         report["kept"] += 1
 
     return np.where(keep[labels], 255, 0).astype(np.uint8), report
+
+
+BORDER_INK_FRACTION = 0.5
+"""A shape reaching into the border band is only dropped (unless it touches
+the scan's edge) when at least this share of its ink lies inside the band."""
+
+
+def _ink_in_band(labels: np.ndarray, n: int, margin: int) -> np.ndarray:
+    """Pixels of each component that lie within `margin` of the page edge."""
+    if margin <= 0:
+        return np.zeros(n, dtype=np.int64)
+    band = np.zeros(labels.shape, dtype=bool)
+    band[:margin] = band[-margin:] = True
+    band[:, :margin] = band[:, -margin:] = True
+    return np.bincount(labels[band], minlength=n)
+
+
+def _is_border_artifact(x, y, cw, ch, area, ink_in_band, w, h, margin) -> bool:
+    """Scanner edge stripes run along the page edge; drawings only come near it.
+
+    A stripe touches the scan's edge or lies almost wholly inside the band. A
+    large outline that merely swings within a few mm of the edge (a template
+    printed close to the paper's edge) has nearly all of its ink well inside
+    the page, so it is kept.
+    """
+    if margin <= 0 or not (x < margin or y < margin or
+                           x + cw > w - margin or y + ch > h - margin):
+        return False
+    touches_edge = x == 0 or y == 0 or x + cw == w or y + ch == h
+    return touches_edge or ink_in_band >= BORDER_INK_FRACTION * area
 
 
 def build_mask(path: str, cfg):

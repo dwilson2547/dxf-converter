@@ -65,9 +65,10 @@ class Config:
 
     # --- artifact rejection ------------------------------------------------
     border_margin_mm: float = 3.0
-    """Drop anything touching this band around the page edge. This is what
-    removes scanner edge stripes, which are long and thin and therefore
-    survive every size-based filter."""
+    """Drop what lives in this band around the page edge: anything touching
+    the scan's edge, or lying mostly inside the band. This is what removes
+    scanner edge stripes, which are long and thin and therefore survive every
+    size-based filter. A drawing that only swings into the band is kept."""
 
     min_area_mm2: float = 0.30
     """Cheap pre-filter for dust specks."""

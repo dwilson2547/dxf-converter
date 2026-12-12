@@ -19,7 +19,9 @@ from dxfconv import Config, dxfout
 from dxfconv.pipeline import apply_origin, extract
 
 WORKDIR = os.path.join(tempfile.gettempdir(), "dxfconv-uploads")
-ALLOWED = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
+ALLOWED = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp", ".pdf"}
+"""Upload extensions. A PDF is rendered to a PNG at upload (dxfconv.pdf), so
+everything past the upload only ever sees images."""
 MAX_BYTES = 60 * 1024 * 1024
 
 # One conversion at a time. A photo-mode run on a phone-sized image peaks near

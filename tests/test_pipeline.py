@@ -144,6 +144,56 @@ def test_specks_and_edge_stripes_are_rejected(tmp_path):
     assert r["extents_mm"]["width_mm"] == pytest.approx(60.0, abs=0.5)
 
 
+def test_outline_near_the_page_edge_is_kept(tmp_path):
+    """A printed template can run within a few mm of the paper's edge.
+
+    Regression: a tree outline 1.9 mm from the edge of a 300 DPI scan, inside
+    the 3 mm border band but not touching the scan's edge, was dropped as an
+    edge stripe, losing the biggest shape on the page.
+    """
+    def draw(img):
+        # 100 mm circle on a 120 mm page, its left edge 1.5 mm from the edge.
+        cv2.circle(img, (mm(51.5), mm(60)), mm(50), 0, mm(0.5))
+
+    src = write_scan(tmp_path, draw)
+    r = convert(src, str(tmp_path / "near_edge.dxf"), Config(mode="centerline"))
+
+    assert r["preprocess"]["dropped_border"] == 0
+    assert r["paths"] == 1
+    assert r["extents_mm"]["width_mm"] == pytest.approx(100.0, abs=0.5)
+
+
+def test_stripes_off_the_edge_or_wider_than_the_band_are_rejected(tmp_path):
+    """Lid shadows don't always sit on the very edge, or fit in the band."""
+    def draw(img):
+        cv2.circle(img, (mm(60), mm(60)), mm(30), 0, mm(0.5))
+        # 1 mm in from the left edge: never touches it, lies wholly in the band.
+        cv2.rectangle(img, (mm(1), mm(10)), (mm(1.5), mm(90)), 0, -1)
+        # A 6 mm dark band on the right edge: mostly outside the 3 mm band,
+        # but it touches the scan's edge.
+        h, w = img.shape
+        cv2.rectangle(img, (w - mm(6), mm(20)), (w - 1, mm(100)), 0, -1)
+
+    src = write_scan(tmp_path, draw)
+    r = convert(src, str(tmp_path / "stripes.dxf"), Config(mode="centerline"))
+
+    assert r["preprocess"]["dropped_border"] == 2
+    assert r["paths"] == 1
+    assert r["extents_mm"]["width_mm"] == pytest.approx(60.0, abs=0.5)
+
+
+def test_zero_border_margin_keeps_everything(tmp_path):
+    def draw(img):
+        cv2.circle(img, (mm(60), mm(60)), mm(30), 0, mm(0.5))
+        cv2.rectangle(img, (0, mm(10)), (mm(0.5), mm(90)), 0, -1)
+
+    src = write_scan(tmp_path, draw)
+    r = convert(src, str(tmp_path / "no_margin.dxf"),
+                Config(mode="centerline", border_margin_mm=0))
+
+    assert r["preprocess"]["dropped_border"] == 0
+
+
 def test_speck_only_page_produces_empty_dxf(tmp_path):
     """No geometry is better than junk geometry."""
     rng = np.random.default_rng(1)

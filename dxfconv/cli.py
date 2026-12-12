@@ -6,8 +6,10 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 
 from .config import Config
+from .pdf import PdfError, render_first_page
 from .pipeline import convert
 
 
@@ -16,7 +18,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="dxfconv",
         description="Convert a scanned pen tracing, or a photo of a printed "
                     "emblem, into a clean, to-scale DXF.")
-    p.add_argument("image")
+    p.add_argument("image", help="scan or photo: PNG, JPEG, TIFF, BMP, WebP, or PDF (first page)")
     p.add_argument("-o", "--out", help="output .dxf (default: alongside input)")
     p.add_argument("-p", "--preview", nargs="?", const="auto",
                    help="write an overlay PNG for eyeballing the trace")
@@ -106,7 +108,21 @@ def main(argv=None) -> int:
         prev = (os.path.splitext(out)[0] + "_preview.png"
                 if args.preview == "auto" else args.preview)
 
-    report = convert(args.image, out, cfg, prev)
+    with tempfile.TemporaryDirectory() as tmp:
+        image = args.image
+        if args.image.lower().endswith(".pdf"):
+            try:
+                with open(args.image, "rb") as fh:
+                    page = render_first_page(fh.read())
+            except PdfError as e:
+                print(f"dxfconv: {e}", file=sys.stderr)
+                return 2
+            image = os.path.join(tmp, "page1.png")
+            with open(image, "wb") as fh:
+                fh.write(page.png)
+            if not args.json:
+                print(f"  pdf       page 1 of {page.pages}, rendered at {page.dpi} DPI")
+        report = convert(image, out, cfg, prev)
 
     if args.json:
         print(json.dumps(report, indent=2))

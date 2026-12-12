@@ -52,6 +52,38 @@ def upload(client, data=None, name="scan.png"):
 
 # --- upload ---------------------------------------------------------------
 
+def test_pdf_upload_becomes_a_png_at_true_scale(client):
+    """A scanner PDF is rendered at upload; the editor only ever sees a PNG."""
+    buf = io.BytesIO()
+    Image.open(io.BytesIO(scan_bytes())).save(buf, "PDF", resolution=DPI)
+    res = client.post("/api/upload",
+                      files={"file": ("scan0047.pdf", buf.getvalue(), "application/pdf")})
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["name"] == "scan0047.pdf"
+    assert body["pdf_pages"] == 1
+
+    served = client.get(f"/api/scan/{body['id']}")
+    assert served.headers["content-type"] == "image/png"
+
+    conv = client.post(f"/api/convert/{body['id']}", json={}).json()
+    assert conv["page"]["dpi_source"] == "image metadata"
+    assert conv["page"]["width_mm"] == pytest.approx(120, abs=1)
+    assert len(conv["paths"]) == 2          # both edges of the 60 mm circle
+
+
+def test_image_upload_has_no_pdf_pages(client):
+    res = client.post("/api/upload", files={"file": ("scan.png", scan_bytes(), "image/png")})
+    assert res.json()["pdf_pages"] is None
+
+
+def test_damaged_pdf_upload_says_so(client):
+    res = client.post("/api/upload",
+                      files={"file": ("scan.pdf", b"%PDF-1.4\nbroken", "application/pdf")})
+    assert res.status_code == 400
+    assert "Couldn't read" in res.json()["detail"]
+
+
 def test_upload_rejects_unsupported_type(client):
     res = client.post("/api/upload",
                       files={"file": ("notes.txt", b"hello", "text/plain")})

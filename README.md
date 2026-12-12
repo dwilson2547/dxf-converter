@@ -12,7 +12,8 @@ emits geometry entities and nothing else.
 ./run.sh          # http://127.0.0.1:8077
 ```
 
-Drop a scan in and you get the detected geometry over the faded scan. From there:
+Drop a scan in (PNG, JPEG, TIFF, BMP, WebP, or a PDF — its first page) and you get the detected
+geometry over the faded scan. From there:
 
 - **Click** a path to select it, **Del** to remove it. The sidebar lists every path sorted
   shortest-first, so leftover dirt sorts to the top where you can delete it in one click.
@@ -62,6 +63,9 @@ python3 -m dxfconv.cli samples/cl_35_profile.png -o out/profile.dxf --preview
   size      67.84 x 102.49 mm
 ```
 
+A PDF works the same way (`python3 -m dxfconv.cli scan0047.pdf --preview`): its first page is
+used, and the CLI says how many pages there were.
+
 Always look at the preview PNG before opening CAD: the scan sits faded underneath, extracted
 vectors are green, and anything thrown away is boxed in red. If it discarded something you
 wanted, that is where you see it.
@@ -71,6 +75,11 @@ wanted, that is where you see it.
 **Real millimetres.** Scan DPI comes from the image metadata, so a 300 DPI scan converts at
 25.4/300 mm per pixel and the part lands in Onshape at roughly its true size. Every setting below
 is specified in millimetres, so the same values work whether you scan at 300 or 600.
+
+**PDFs keep their scale too.** A scanner PDF is one image on a page whose size is the paper size.
+The first page is rendered at the scan's own resolution (snapped to 150/200/300/400/600 DPI; 300
+for a PDF without a scan in it) into a PNG that records that DPI, so a PDF converts at the same
+size as the image inside it. Pages over 60 MP render at a lower DPI, still to scale.
 
 **Both stroke edges, by default.** A traced line is a pen stroke about 0.5 mm wide. Tracing rides
 the pen tip against the object, so the *inner* edge of that stroke is the true boundary — which is
@@ -84,8 +93,10 @@ lines rather than a traced outline.
 
 **Two kinds of scanner dirt, two rules.** Dust specks are small, so an area threshold catches them.
 Edge stripes — the dark band down the margin where the lid doesn't seal — are *long and thin*, so
-they sail straight through any size filter. Those need `--border-margin-mm`. Anything that survives
-both still has to clear `--min-length-mm` of actual traced length.
+they sail straight through any size filter. Those need `--border-margin-mm`: anything that touches
+the scan's edge, or has most of its ink inside that band, goes. A drawing that only swings into the
+band (a template printed close to the paper's edge) keeps nearly all its ink inside the page and
+stays. Anything that survives both still has to clear `--min-length-mm` of actual traced length.
 
 **Crossings stay continuous** (centreline mode). Skeletonising cuts every stroke where another
 stroke touches it. The pieces are rejoined by pairing branches whose tangents run straight through,
@@ -115,7 +126,7 @@ what's on screen without re-detecting, so hand edits are kept (and it's undoable
 | `--scale` | `1.0` | Correction factor for the finished geometry |
 | `--flatten-mm` | `3.0` | Divides out paper tone and scanner shading. Must exceed stroke width |
 | `--threshold` | `otsu` | `otsu`, `adaptive` (uneven lighting), or `fixed` |
-| `--border-margin-mm` | `3.0` | Rejects edge stripes. Raise if the scan has a wide dark margin |
+| `--border-margin-mm` | `3.0` | Rejects edge stripes: ink touching the scan's edge or mostly inside this band |
 | `--min-area-mm2` | `0.30` | Speck pre-filter |
 | `--min-length-mm` | `6.0` | The real "lines only" rule. Raise to be more aggressive |
 | `--mode` | `outline` | `outline` keeps the true edge; `centerline` gives cleaner topology |
@@ -192,6 +203,10 @@ low-resolution photo.
   `--border-margin-mm`.
 - **Real geometry vanished** — it was probably shorter than `--min-length-mm`; lower it. The red
   boxes in the preview tell you which rule fired.
+- **A shape comes out as one loop round both edges of its line** (outline mode) — the line has a
+  hairline break, so it never encloses anything. `--close-gaps-mm 0.3` (*Close gaps* under
+  Advanced) joins it, and you get the two edges as separate paths. Printed templates do this
+  at sharp tips.
 - **Sketch too heavy in Onshape** — raise `--simplify-mm` to 0.1–0.2.
 
 ## Tests
@@ -265,8 +280,8 @@ Check what's running with `curl https://dxf-converter.danwils.com/api/version`.
 
 ## Status
 
-3.0.1: public, with authentik sign-in and per-visitor limits; saved scans with versions and compare, admin panel; scan
-and photo modes; 135 tests passing (plus one opt-in test against the real bucket).
+3.1.0: PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and compare, admin panel; scan
+and photo modes; 153 tests passing (plus one opt-in test against the real bucket).
 
 Nothing persists across a restart — uploads live in a temp directory (an `emptyDir` in the
 cluster) keyed by id. That pins the deployment to one replica; a restart just means re-uploading

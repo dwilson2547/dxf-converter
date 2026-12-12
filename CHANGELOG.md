@@ -4,6 +4,21 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+## 3.1.0 — 2026-12-12
+
+### Added
+- **PDF input**, in the web UI and the CLI. The first page is rendered at upload, at the embedded
+  scan's own resolution, to a PNG that records its DPI, so it converts at the same size as the
+  image inside it. Everything past the upload, saved scans included, sees only that PNG. A
+  multi-page PDF says which page it used. Needs `pypdfium2`.
+
+### Fixed
+- **A drawing near the page edge was dropped as a scanner edge stripe.** The border rule threw
+  out anything reaching within `border_margin_mm` (3 mm) of the edge, so a printed template whose
+  biggest shape ran to 1.9 mm from the paper's edge lost that shape. Now only ink that touches the
+  scan's edge or lies mostly inside the band is dropped
+  ([issue](docs/issues/2026_12_12_template_near_edge_dropped_as_border.md)).
+
 ## 3.0.1 — 2026-10-10
 
 ### Added
