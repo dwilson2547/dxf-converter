@@ -54,13 +54,23 @@ def extrude(polygons, height: float, name: str) -> Part:
                 np.asarray(mesh.tri_verts).astype(np.int64))
 
 
-def to_origin(parts: list[Part]) -> list[Part]:
-    """Shift the set together so its lower-left corner sits at (0, 0)."""
-    if not parts:
-        return parts
-    lo = np.min([p.vertices[:, :2].min(axis=0) for p in parts], axis=0)
-    shift = np.array([lo[0], lo[1], 0.0])
-    return [Part(p.name, p.vertices - shift, p.triangles) for p in parts]
+def arrange(parts: list[Part], gap: float = 5.0, row_width: float = 250.0) -> list[Part]:
+    """Lay parts out side by side in rows from (0, 0), tallest first, so none
+    overlap (stencils cut from one page often would). The slicer can still
+    re-arrange them onto its plates."""
+    placed: list[Part | None] = [None] * len(parts)
+    x = y = row_h = 0.0
+    for i in sorted(range(len(parts)), key=lambda i: -np.ptp(parts[i].vertices[:, 1])):
+        part = parts[i]
+        lo = part.vertices[:, :2].min(axis=0)
+        w, h = np.ptp(part.vertices[:, :2], axis=0)
+        if x > 0 and x + w > row_width:
+            x, y, row_h = 0.0, y + row_h + gap, 0.0
+        shift = np.array([x - lo[0], y - lo[1], 0.0])
+        placed[i] = Part(part.name, part.vertices + shift, part.triangles)
+        x += w + gap
+        row_h = max(row_h, h)
+    return placed
 
 
 def write_3mf(parts: list[Part]) -> bytes:

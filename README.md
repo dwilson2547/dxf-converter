@@ -28,6 +28,25 @@ geometry over the faded scan. From there:
 Adjust the detection settings and hit **Re-detect** to run the pipeline again. With hand edits
 it asks first, and **Undo** brings the previous paths back.
 
+### Quilt stencils
+
+A stencil the sewing-machine foot rides against, so the needle sews the drawn shape. Select the
+shapes (outline mode gives both edges of a printed line; select both, the stencil follows the
+middle of the line), set the **needle offset** (needle to the edge of the foot; 1/4 in by
+default, inches or mm) and **Preview**:
+
+- **Outside** — a solid the foot rides around: the shape shrunk by the offset.
+- **Inside** — a window in a plate (with a border round it) that the foot rides inside: the shape
+  grown by the offset.
+
+A round foot can't follow every corner: outside, points come back rounded and parts narrower than
+twice the offset are lost; inside, notches come back rounded. So the preview draws each stencil
+(orange) and the line the machine will actually sew (pink dashes), says how far that line strays
+from the shape, and picks the closer stencil per shape; change it or leave a shape out. **Download
+3MF** gives one named, closed solid per stencil at the chosen thickness, laid out apart, for
+Bambu Studio (or any slicer); **Download DXF** gives the outlines. If a selected shape is skipped
+as "not enclosing anything", its line has a hairline break: raise *Close gaps* and Re-detect.
+
 ### Accounts and saved scans
 
 Anyone can upload, edit and download without an account. When the server has a database, image
@@ -280,8 +299,9 @@ Check what's running with `curl https://dxf-converter.danwils.com/api/version`.
 
 ## Status
 
-3.1.0: PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and compare, admin panel; scan
-and photo modes; 153 tests passing (plus one opt-in test against the real bucket).
+3.2.0: quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
+compare, admin panel; scan and photo modes; 175 tests passing (plus one opt-in test against the real bucket).
+Where it's heading (signs, a guided flow): [`docs/plans/2026-12-12-print-workflow.md`](docs/plans/2026-12-12-print-workflow.md).
 
 Nothing persists across a restart — uploads live in a temp directory (an `emptyDir` in the
 cluster) keyed by id. That pins the deployment to one replica; a restart just means re-uploading

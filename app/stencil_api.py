@@ -108,7 +108,7 @@ def export(fmt: str, req: StencilRequest):
         parts = [threemf.extrude(stencil.polygons(st.solid), req.thickness_mm,
                                  f"Shape {n} - {kind}")
                  for n, kind, st in made]
-        data = threemf.write_3mf(threemf.to_origin(parts))
+        data = threemf.write_3mf(threemf.arrange(parts))
         return Response(data, media_type="model/3mf",
                         headers={"Content-Disposition": f'attachment; filename="{safe}.3mf"'})
 

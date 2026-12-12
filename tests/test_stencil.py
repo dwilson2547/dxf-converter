@@ -173,7 +173,7 @@ def test_extruded_ring_is_closed_with_the_right_volume():
 
 
 def test_3mf_package_lists_each_part_by_name():
-    parts = threemf.to_origin([
+    parts = threemf.arrange([
         threemf.extrude(stencil.polygons(box(10, 10, 20, 20)), 5, "Shape 1 - outside"),
         threemf.extrude(stencil.polygons(box(30, 10, 40, 20)), 5, "Shape 2 - inside"),
     ])
@@ -187,9 +187,24 @@ def test_3mf_package_lists_each_part_by_name():
     names = [o.get("name") for o in root.findall("m:resources/m:object", ns)]
     assert names == ["Shape 1 - outside", "Shape 2 - inside"]
     assert len(root.findall("m:build/m:item", ns)) == 2
-    # Moved together so the set starts at the origin.
     lo = np.min([p.vertices.min(axis=0) for p in parts], axis=0)
     assert lo == pytest.approx([0, 0, 0])
+
+
+def test_arranged_parts_never_overlap():
+    """Stencils from one page overlap where they lie (inside plates are wider
+    than their shapes); in the file they sit apart, in rows."""
+    plates = [stencil.inside(circle(30, cx, 100), R, border=25.4).solid
+              for cx in (100, 140, 180, 220, 260)]          # overlapping on the page
+    parts = threemf.arrange([threemf.extrude(stencil.polygons(p), 5, f"p{i}")
+                             for i, p in enumerate(plates)])
+
+    boxes = [(*p.vertices[:, :2].min(axis=0), *p.vertices[:, :2].max(axis=0)) for p in parts]
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+    assert [p.name for p in parts] == [f"p{i}" for i in range(5)]   # file order kept
+    assert max(b[2] for b in boxes) <= 250 + 1e-6 or len(parts) == 1
 
 
 # --- API ------------------------------------------------------------------

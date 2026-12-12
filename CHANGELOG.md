@@ -4,6 +4,19 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+## 3.2.0 — 2026-12-12
+
+### Added
+- **Quilt stencils** (editor panel, `/api/stencil/preview` and `/api/stencil/export/{3mf,dxf}`).
+  From the selected shapes and a needle offset (1/4 in default, inches or mm): an outside
+  stencil (shape shrunk by the offset) and/or an inside one (window grown by it, in a plate). The
+  preview draws the line the machine will sew, says how far it strays from the shape, and picks
+  the closer stencil per shape. The two edges of a printed line count as one shape, along its
+  middle.
+- **3MF export**: one named, closed solid per stencil (manifold3d), laid out in rows so none
+  overlap; reads clean in lib3mf's strict mode. Needs `manifold3d`.
+- `/api/stencil/` shares the per-visitor rate limit with upload and convert.
+
 ## 3.1.0 — 2026-12-12
 
 ### Added
