@@ -136,6 +136,15 @@ def test_a_real_hole_stays_a_separate_shape():
     assert len(shapes) == 2
 
 
+def test_two_close_drawn_circles_stay_two_shapes():
+    """Four outlines (two edges each); a shape pairs with one inner edge only."""
+    edges = [circle(30.15), circle(29.85), circle(28.65), circle(28.35)]
+    shapes, _ = stencil.shapes_from_paths([(ring(c), True) for c in edges])
+
+    radii = sorted(math.sqrt(s.polygon.area / math.pi) for s in shapes)
+    assert radii == pytest.approx([28.5, 30.0], abs=0.05)
+
+
 def test_open_and_unenclosing_paths_are_skipped():
     """An unclosed printed line traces as one thin loop round both edges."""
     sliver = Polygon([(0, 0), (100, 0), (100, 0.3), (0, 0.3)])
@@ -248,6 +257,33 @@ def test_export_follows_the_choices(client):
     doc = ezdxf.read(io.StringIO(res.content.decode()))
     layers = {e.dxf.layer for e in doc.modelspace()}
     assert layers == {"STENCIL_OUTSIDE", "STENCIL_INSIDE"}
+
+
+def test_a_stencil_in_pieces_is_not_the_default(client):
+    """Outside splits at the neck but strays less than inside, which can't
+    get into the 2 mm gap between the blocks; inside is still the default."""
+    shape = box(0, 0, 40, 40).union(box(40, 17.5, 42, 22.5)).union(box(42, 0, 82, 40))
+    res = client.post("/api/stencil/preview", json={"paths": [as_path(shape)], "offset_mm": R})
+    entry = res.json()["shapes"][0]
+
+    assert entry["outside"]["pieces"] == 2
+    assert entry["outside"]["max_off_mm"] < entry["inside"]["max_off_mm"]
+    assert entry["best"] == "inside"
+
+
+def test_dxf_plates_are_laid_out_apart(client):
+    """Inside plates of neighbouring shapes overlap on the page; not in the DXF."""
+    body = {"paths": [as_path(circle(20, cx, 100)) for cx in (100, 150, 200)],
+            "offset_mm": R, "kind": "inside", "border_mm": 25.4}
+    res = client.post("/api/stencil/export/dxf", json=body)
+    assert res.status_code == 200, res.text
+    doc = ezdxf.read(io.StringIO(res.content.decode()))
+
+    rings = [Polygon(np.asarray(e.get_points("xy"))) for e in doc.modelspace()]
+    plates = sorted(rings, key=lambda r: -r.area)[:3]       # outer edges, not windows
+    for i, a in enumerate(plates):
+        for b in plates[i + 1:]:
+            assert not a.intersects(b)
 
 
 def test_export_refuses_stale_or_empty_choices(client):

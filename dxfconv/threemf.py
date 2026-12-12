@@ -54,23 +54,29 @@ def extrude(polygons, height: float, name: str) -> Part:
                 np.asarray(mesh.tri_verts).astype(np.int64))
 
 
-def arrange(parts: list[Part], gap: float = 5.0, row_width: float = 250.0) -> list[Part]:
-    """Lay parts out side by side in rows from (0, 0), tallest first, so none
-    overlap (stencils cut from one page often would). The slicer can still
-    re-arrange them onto its plates."""
-    placed: list[Part | None] = [None] * len(parts)
+def layout(boxes, gap: float = 5.0, row_width: float = 250.0) -> list[tuple[float, float]]:
+    """(x0, y0, x1, y1) per item -> the (dx, dy) that lays them out side by
+    side in rows from (0, 0), tallest first, none overlapping. Stencils cut
+    from one page often overlap where they lie (inside plates are wider than
+    their shapes). The slicer can still re-arrange them onto its plates."""
+    shifts: list[tuple[float, float]] = [(0.0, 0.0)] * len(boxes)
     x = y = row_h = 0.0
-    for i in sorted(range(len(parts)), key=lambda i: -np.ptp(parts[i].vertices[:, 1])):
-        part = parts[i]
-        lo = part.vertices[:, :2].min(axis=0)
-        w, h = np.ptp(part.vertices[:, :2], axis=0)
+    for i in sorted(range(len(boxes)), key=lambda i: -(boxes[i][3] - boxes[i][1])):
+        x0, y0, x1, y1 = boxes[i]
+        w, h = x1 - x0, y1 - y0
         if x > 0 and x + w > row_width:
             x, y, row_h = 0.0, y + row_h + gap, 0.0
-        shift = np.array([x - lo[0], y - lo[1], 0.0])
-        placed[i] = Part(part.name, part.vertices + shift, part.triangles)
+        shifts[i] = (x - x0, y - y0)
         x += w + gap
         row_h = max(row_h, h)
-    return placed
+    return shifts
+
+
+def arrange(parts: list[Part], **kw) -> list[Part]:
+    """Parts moved by `layout`, in their original order."""
+    boxes = [(*p.vertices[:, :2].min(axis=0), *p.vertices[:, :2].max(axis=0)) for p in parts]
+    return [Part(p.name, p.vertices + np.array([dx, dy, 0.0]), p.triangles)
+            for p, (dx, dy) in zip(parts, layout(boxes, **kw))]
 
 
 def write_3mf(parts: list[Part]) -> bytes:

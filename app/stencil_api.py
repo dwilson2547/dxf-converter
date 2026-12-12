@@ -19,7 +19,6 @@ from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
 from dxfconv import Config, dxfout, stencil, threemf
-from dxfconv.pipeline import apply_origin
 
 from .editing import WORKDIR, Path
 
@@ -85,8 +84,11 @@ def preview(req: StencilRequest):
                 "summary": stencil.describe(st),
                 "notes": st.notes,
             }
+        # Closest to the shape, but a stencil in pieces (the machine can't
+        # follow it in one pass) only wins when there's nothing else.
         ok = [k for k, st in made.items() if st.ok]
-        entry["best"] = min(ok, key=lambda k: made[k].max_off_mm) if ok else None
+        entry["best"] = (min(ok, key=lambda k: (made[k].pieces > 1, made[k].max_off_mm))
+                         if ok else None)
         shapes.append(entry)
     return {"shapes": shapes,
             "skipped": [{"path": s.path, "reason": s.reason} for s in skipped]}
@@ -112,16 +114,19 @@ def export(fmt: str, req: StencilRequest):
         return Response(data, media_type="model/3mf",
                         headers={"Content-Disposition": f'attachment; filename="{safe}.3mf"'})
 
+    # Laid out like the 3MF: inside plates overlap where they lie on the page,
+    # and a cut from overlapping outlines spoils both plates.
     paths, meta = [], []
-    for n, kind, st in made:
+    shifts = threemf.layout([st.solid.bounds for _, _, st in made])
+    for (n, kind, st), (dx, dy) in zip(made, shifts):
         for ring in stencil.rings(st.solid):
-            paths.append((np.asarray(ring[:-1], dtype=float), True))
+            paths.append((np.asarray(ring[:-1], dtype=float) + [dx, dy], True))
             meta.append({"layer": f"STENCIL_{kind.upper()}", "color": None, "kind": "poly"})
     os.makedirs(WORKDIR, exist_ok=True)
     out_dir = tempfile.mkdtemp(prefix="stencil-", dir=WORKDIR)
     try:
         out = os.path.join(out_dir, "stencil.dxf")
-        dxfout.write_dxf(apply_origin(paths, "bbox"), out, Config(), meta)
+        dxfout.write_dxf(paths, out, Config(), meta)
     except BaseException:
         shutil.rmtree(out_dir, ignore_errors=True)
         raise

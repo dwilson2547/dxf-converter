@@ -21,6 +21,7 @@ const ST_FIELDS = { offset_mm: 'stOffset', thickness_mm: 'stThick', border_mm: '
 
 S.stencil = null;                        // { body, data, choice: [], sig }
 let stShownUnits = 'in';
+let stReq = 0;                           // bumped by each preview and settings change
 
 function stLoad() {
   try {
@@ -59,6 +60,7 @@ function stSig() {
 }
 
 function stDrop(why) {
+  stReq++;                               // and any preview still on its way is stale
   if (!S.stencil) return;
   S.stencil = null;
   stRenderList(why);
@@ -83,6 +85,8 @@ async function stencilPreview() {
     offset_mm: v.offset_mm, kind: v.kind, thickness_mm: v.thickness_mm, border_mm: v.border_mm,
     filename: `${$('expName').value || 'profile'}-stencil`,
   };
+  const token = ++stReq;
+  const sig = stSig();                   // the geometry as sent, not as it is on return
   $('stPreview').disabled = true;
   try {
     const res = await fetch('/api/stencil/preview', {
@@ -91,6 +95,7 @@ async function stencilPreview() {
     if (res.status === 429) throw new Error(tooManyMessage(res));
     if (!res.ok) throw new Error(stDetail(await res.json().catch(() => ({}))) || 'preview failed');
     const data = await res.json();
+    if (token !== stReq) return;         // settings changed or a newer preview went out
     if (!data.shapes.length) {
       S.stencil = null;
       stRenderList();
@@ -99,7 +104,7 @@ async function stencilPreview() {
       render();
       return;
     }
-    S.stencil = { body, data, choice: data.shapes.map((s) => s.best || 'none'), sig: stSig() };
+    S.stencil = { body, data, choice: data.shapes.map((s) => s.best || 'none'), sig };
     stRenderList();
     render();
   } catch (err) {

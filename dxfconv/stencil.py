@@ -46,6 +46,7 @@ unclosed line, so it encloses nothing (a hairline break in the line)."""
 class Shape:
     polygon: Polygon
     paths: list[int]                    # editor path indices it came from
+    paired: bool = False                # already took in its line's other edge
 
 
 @dataclass
@@ -98,6 +99,7 @@ def shapes_from_paths(paths) -> tuple[list[Shape], list[Skipped]]:
         mid = a.buffer(-_line_width(a, poly) / 2, quad_segs=QUAD_SEGS)
         outer.polygon = _largest(mid) or a
         outer.paths.append(i)
+        outer.paired = True
     return shapes, skipped
 
 
@@ -167,8 +169,10 @@ def _filled(pts: np.ndarray) -> Polygon | None:
 
 
 def _other_edge(outer: Shape, poly: Polygon) -> bool:
+    """A line has two edges: a shape that has its pair takes no third
+    (two drawn circles close together stay two shapes)."""
     a = outer.polygon
-    if poly.area < 0.5 * a.area or not a.contains(poly.representative_point()):
+    if outer.paired or poly.area < 0.5 * a.area or not a.contains(poly.representative_point()):
         return False
     return _line_width(a, poly) <= LINE_WIDTH_MM
 
