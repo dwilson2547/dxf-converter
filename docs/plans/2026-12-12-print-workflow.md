@@ -1,6 +1,6 @@
 # Photo → DXF → finished 3D print
 
-**Date:** 2026-12-12 · **Status:** step 1 shipped in 3.2.0; steps 2–3 not started
+**Date:** 2026-12-12 · **Status:** step 1 shipped in 3.2.0 (faded-line mending for templates in 3.3.0); steps 2–3 not started
 
 The goal is a workflow his parents can run on their own: upload a photo or scan, convert it,
 turn it into a 3D-printable part, set colours and size, and download a finished file. There are
@@ -26,11 +26,19 @@ embossed on the plate, per-shape thickness.
   different blacks become one colour, and keep a sign to **8 colours at most** (his dad's limit
   per print). Say so when a photo needs more.
 - **3MF for colour**: a base plate plus one part per group, named after its colour, so each part
-  can be given its filament in the slicer. Bambu Studio 2.09 reads standard 3MF colours
-  (`basematerials` `displaycolor`, `m:colorgroup`) from a 3MF it did not write and maps them to
-  filaments on import (source read 2026-12-12: `Plater.cpp` `standard_3mf_to_textured_meshes`,
-  `bbs_3mf.cpp` `MaterialColorResources`; 2.04 does not). So write each group's colour as a
-  standard 3MF colour rather than Bambu project settings, and check it on a real import.
+  can be given its filament in the slicer. Write each group's colour as an `m:colorgroup`
+  colour (3MF Materials extension), not Bambu project settings: it is what both versions in use
+  read. He runs Bambu Studio 2.8.2; his parents are probably on something newer (his guess).
+  From the source (read 2026-12-12):
+  - **2.08.02** (tag v02.08.02.61, `bbs_3mf.cpp`, `Plater.cpp`) reads `m:colorgroup` from a 3MF it
+    did not write. An object whose `pid`/`pindex` points at a colour gets a filament slot of its
+    own per distinct colour, with no dialog. If every triangle carries a colour, it opens the
+    colour-to-filament dialog it uses for OBJ files instead. It does not read `basematerials`.
+  - **2.09** (v02.09.01.70) also reads `basematerials` `displaycolor` (`MaterialColorResources`,
+    `standard_3mf_to_textured_meshes`).
+  - **2.04** reads neither.
+
+  Check the result on a real import in 2.8.2 before calling it done.
 - **The import notice is expected**: Bambu Studio says "The 3mf is not from Bambu Lab, load
   geometry data (and color data) only" for any 3MF whose `Application` metadata does not start
   with `BambuStudio-`. Ours carries only geometry (and later colours), so nothing is lost. Don't
@@ -40,3 +48,7 @@ embossed on the plate, per-shape thickness.
 ## 3. Guided flow
 Upload → "sign" or "quilt stencil" → a few questions → download, built on 1 and 2. Last, once
 the pieces are proven by hand.
+
+This is also where the editor gets friendly enough to hand over. Today everything sits in one
+sidebar, and he had trouble finding the stencil options in it (2026-12-12). His parents shouldn't
+get the tool until that is fixed. He has put it after the stencil and sign work, not dropped it.
