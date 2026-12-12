@@ -137,6 +137,10 @@ MEND_AHEAD_COS = 0.87
 paper beside two tips that end side by side (a keyhole's neck) is not a
 break. Two ends each pointing within 30 degrees of the other are joined
 straight across."""
+MEND_TIP_TOUCH_PX = 3
+"""A join's pixels must start within this many pixels of the tip it lies
+ahead of, so a line ending near someone else's near miss doesn't vouch for
+it."""
 MEND_CORNER_SIN = 0.26
 """Two ends that don't point at each other are joined at the point where
 their directions meet if they cross at more than 15 degrees: a corner whose
@@ -175,9 +179,10 @@ def mend_breaks(mask: np.ndarray, max_gap_mm: float, px_per_mm: float,
     # Half the line width at each ink pixel, capped so a filled blob doesn't
     # count as a very wide line.
     half = np.minimum(cv2.distanceTransform(ink.astype(np.uint8), cv2.DIST_L2, 5),
-                      max_gap_px)
+                      MEND_MAX_MM * px_per_mm / 2)
     prune = max(2, int(round(MEND_SPUR_MM * px_per_mm)))
-    ends, out_dir = _line_ends(ink, prune, max(3, int(round(MEND_LOOK_MM * px_per_mm))))
+    ends, out_dir = _line_ends(ink, half, prune,
+                               max(3, int(round(MEND_LOOK_MM * px_per_mm))))
     if len(ends) == 0:
         return mask, []
 
@@ -223,7 +228,7 @@ def mend_breaks(mask: np.ndarray, max_gap_mm: float, px_per_mm: float,
     for bridge in list(borders):
         x, y, bw, bh = stats[bridge, :4]
         win = (slice(max(0, y - k), y + bh + k), slice(max(0, x - k), x + bw + k))
-        line = 2 * float(half[win].max())
+        line = 2 * min(float(half[win].max()), max_gap_px)
         if max(bw, bh) > 2 * k + 2 * line:
             del borders[bridge]
 
@@ -282,13 +287,23 @@ def _tip_table() -> np.ndarray:
 _TIPS = _tip_table()
 
 
-def _line_ends(ink: np.ndarray, prune: int, look: int):
+def _touching(pixels) -> bool:
+    """Whether a few skeleton pixels are all next to one another (one line
+    seen at a staircase corner, not two branches)."""
+    return all(max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 1
+               for i, a in enumerate(pixels) for b in pixels[i + 1:])
+
+
+def _line_ends(ink: np.ndarray, half: np.ndarray, prune: int, look: int):
     """Line ends of the ink's skeleton, and the direction each one points.
 
-    Tips are peeled off `prune` times first, which removes whiskers and the
-    fork a square end skeletonises into, and pulls every real end back by up
-    to `prune` pixels. Closed lines have no ends. Returns ((n, 2) x, y and
-    (n, 2) unit vectors pointing out of the line).
+    Tips are peeled off `prune` times first, which removes whiskers and pulls
+    every real end back by up to `prune` pixels. A thick line's square end
+    skeletonises into a fork (two branches out to its corners, about a line
+    width long): two ends whose branches meet at one junction that close are
+    one end, at the junction, pointing along the line. Closed lines have no
+    ends. Returns ((n, 2) x, y and (n, 2) unit vectors pointing out of the
+    line).
     """
     from skimage.morphology import skeletonize
 
@@ -302,31 +317,62 @@ def _line_ends(ink: np.ndarray, prune: int, look: int):
         sk[tip] = 0
     ys, xs = np.nonzero(tip & (code > 0))
     h, w = sk.shape
-    pts, dirs = [], []
+    pts, dirs, forks = [], [], []
     for y, x in zip(ys.tolist(), xs.tolist()):
-        seen, cy, cx = {(y, x)}, y, x
-        for _ in range(look):
+        seen, trail, junction = {(y, x)}, [(y, x)], None
+        cy, cx, wide = y, x, 0.0
+        # Walk back for the direction: `look` plus two half-widths, so a thick
+        # line's direction comes from past the arm its square end left; and on
+        # while the branch is short enough to be one arm of a fork.
+        while (len(trail) <= look + 2 * wide
+               or len(trail) <= 1.5 * half[cy, cx] + 2):
             step = [(cy + dy, cx + dx) for dy, dx in _NB8
                     if 0 <= cy + dy < h and 0 <= cx + dx < w
                     and sk[cy + dy, cx + dx] and (cy + dy, cx + dx) not in seen]
             if not step:
                 break
+            if len(trail) > 1 and len(step) > 1 and not _touching(step):
+                junction = (cy, cx)     # the line behind ends here
+                break
             cy, cx = step[0]            # orthogonal neighbours come first
             seen.add((cy, cx))
-        v = np.array([x - cx, y - cy], dtype=np.float64)
+            trail.append((cy, cx))
+            wide = max(wide, float(half[cy, cx]))
+        ay, ax = trail[min(int(look + 2 * wide), len(trail) - 1)]
+        v = np.array([x - ax, y - ay], dtype=np.float64)
         n = np.hypot(*v)
         if n >= 2:
             pts.append((x, y))
             dirs.append(v / n)
-    if not pts:
+            short = junction is not None and len(trail) - 1 <= 1.5 * half[junction] + 2
+            forks.append(junction if short else None)
+
+    arms = [i for i, j in enumerate(forks) if j is not None]
+    merged = set()
+    for k, a in enumerate(arms):
+        for b in arms[k + 1:]:
+            ja, jb = forks[a], forks[b]
+            if a in merged or b in merged or max(abs(ja[0] - jb[0]), abs(ja[1] - jb[1])) > 2:
+                continue
+            d = dirs[a] + dirs[b]
+            n = np.hypot(*d)
+            if n < 0.5:                 # arms pointing apart: not one end
+                continue
+            pts.append((ja[1], ja[0]))
+            dirs.append(d / n)
+            merged |= {a, b}
+    keep = [i for i in range(len(pts)) if i not in merged]
+    if not keep:
         return np.zeros((0, 2)), np.zeros((0, 2))
-    return np.array(pts, dtype=np.float64), np.array(dirs)
+    return (np.array([pts[i] for i in keep], dtype=np.float64),
+            np.array([dirs[i] for i in keep]))
 
 
 def _end_strokes(solid, ends, out_dir, half, max_gap_px: float, prune: int):
-    """Strokes joining pairs of line ends across no more than `max_gap_px`
-    of paper: straight across where the two ends point at each other, or
-    through the point where their directions meet where a corner faded.
+    """Strokes across no more than `max_gap_px` of paper: between two line
+    ends, straight across where they point at each other or through the
+    point where their directions meet where a corner faded; and from an end
+    to the ink it points at.
 
     An end sits up to half a line width plus the peeled-off whisker inside
     the ink, so candidates are found within twice the gap (ink fragments may
@@ -376,6 +422,22 @@ def _end_strokes(solid, ends, out_dir, half, max_gap_px: float, prune: int):
         pts = [tuple(int(round(c)) for c in p) for p in path]
         for a, b in zip(pts, pts[1:]):
             cv2.line(out, a, b, 1, width)
+
+    # An end that points at other ink within the gap: a line whose end faded
+    # short of the line it met (whatever is left on the far side).
+    for (x, y), d, hwi in zip(ends, out_dir, hw):
+        left_ink, gap = False, 0
+        for step in range(1, int(hwi) + prune + int(max_gap_px) + 4):
+            px, py = int(round(x + d[0] * step)), int(round(y + d[1] * step))
+            if not (0 <= px < w and 0 <= py < h):
+                break
+            if not solid[py, px]:
+                left_ink, gap = True, gap + 1
+                if gap > max_gap_px + 1:
+                    break
+            elif left_ink:
+                cv2.line(out, (int(x), int(y)), (px, py), 1, max(1, int(round(2 * hwi))))
+                break
     return out > 0
 
 
@@ -394,10 +456,10 @@ def _tips(ink, ends, out_dir, half, prune: int) -> np.ndarray:
 
 
 def _faced(bridges, n_bridges, tips, out_dir, max_gap_px: float) -> np.ndarray:
-    """Which bridges lie straight ahead of a line's tip, within a gap."""
+    """Which bridges start straight ahead of a line's tip, touching it."""
     faced = np.zeros(n_bridges, dtype=bool)
     h, w = bridges.shape
-    r = int(np.ceil(max_gap_px)) + 2
+    r = MEND_TIP_TOUCH_PX
     for (x, y), d in zip(tips.astype(int), out_dir):
         y0, y1, x0, x1 = max(0, y - r), min(h, y + r + 1), max(0, x - r), min(w, x + r + 1)
         win = bridges[y0:y1, x0:x1]

@@ -472,6 +472,47 @@ def test_break_in_a_thick_line_among_thin_ones(tmp_path):
     assert r["paths"] == 2 + 12
 
 
+def test_break_in_a_4mm_line_is_mended(tmp_path):
+    """A thick line's square end skeletonises into a fork whose arms point at
+    its corners; its direction has to come from the line behind them."""
+    def draw(img):
+        cv2.circle(img, (mm(60), mm(60)), mm(30), 0, mm(4))
+        _gap(img, 0, 30, 0.8, depth_mm=5)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "four.dxf"), Config())
+    assert r["preprocess"]["mended"] == 1
+
+
+def test_break_next_to_a_junction_is_mended(tmp_path):
+    """A divider broken 0.8 mm wide, 0.6 mm below the line it hangs from:
+    the stub left at the top is too short to say which way it points, but
+    the end below points straight at it."""
+    def draw(img):
+        cv2.rectangle(img, (mm(30), mm(30)), (mm(90), mm(90)), 0, mm(0.4))
+        cv2.line(img, (mm(60), mm(30)), (mm(60), mm(90)), 0, mm(0.4))
+        cv2.rectangle(img, (mm(59), mm(30.6)), (mm(61), mm(31.4)), 255, -1)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "tee.dxf"), Config())
+    assert r["preprocess"]["mended"] == 1
+
+
+def test_line_ending_near_a_near_miss_does_not_vouch_for_it(tmp_path):
+    """Ticks outside a square point at it, ending 0.6 mm short, level with
+    two of the spots where a diamond inside nearly touches it. A join has to
+    start at a line's own tip, so the near misses stay apart."""
+    def draw(img):
+        cv2.rectangle(img, (mm(40), mm(40)), (mm(80), mm(80)), 0, mm(0.4))
+        r = 20 - 0.4 - 0.5
+        pts = np.array([[mm(60 + r), mm(60)], [mm(60), mm(60 + r)],
+                        [mm(60 - r), mm(60)], [mm(60), mm(60 - r)]], np.int32)
+        cv2.polylines(img, [pts], True, 0, mm(0.4))
+        cv2.line(img, (mm(80.8), mm(60)), (mm(86), mm(60)), 0, mm(0.4))
+        cv2.line(img, (mm(39.2), mm(60)), (mm(34), mm(60)), 0, mm(0.4))
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "ticks.dxf"), Config())
+    assert r["preprocess"]["mended"] == 0
+
+
 def test_cli_preview_circles_a_mend_instead_of_boxing_it(tmp_path):
     from dxfconv import preview
     def draw(img):

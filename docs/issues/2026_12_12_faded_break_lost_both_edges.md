@@ -32,17 +32,25 @@ proposal has to come from the line ends themselves.
 ## Fix
 `preprocess.mend_breaks`, on by default (`mend_breaks_mm` = 1.0, clamped to 3), runs after the
 border and speck filters. Line ends come from the skeleton after peeling 0.5 mm off every tip
-(whiskers and the fork a square end skeletonises into go), each with the direction of the last
-1 mm of line. Joins are proposed in two ways:
+(whiskers go). Each end's direction is read over 1 mm plus two half line widths of the line
+behind it, stopping at a junction. A thick line's square end skeletonises into a fork with arms
+running to its corners, about a line width long, and on the pixel grid often only one arm
+survives the peel; reading further back gets past it. Two arms that do both survive and meet at
+one junction become one end there. Joins are proposed in three ways:
 - a closing of that size, which also covers a line ending just short of another;
 - a stroke between two ends: straight across when each points within 30° of the other, or
   through the point where their directions meet (crossing at more than 15°) when a corner
-  faded. The paper it crosses, counting the specks dropped just before as ink, must be at most
-  the setting. It is drawn as wide as the thinner line.
+  faded;
+- a stroke from an end on to the ink it points at (a line that faded short of the one it met;
+  the stub left on the far side may be too short to say which way it points).
+
+The paper a stroke crosses, counting the specks dropped just before as ink, must be at most the
+setting. A stroke is drawn as wide as the thinner line.
 
 A proposed join is kept only if all of these hold:
-- it lies straight ahead (within 30°) of a line's tip, within the gap. This is what keeps shapes
-  that nearly touch apart, since no line ends there, and the side-by-side tips of a narrow neck;
+- it starts straight ahead (within 30°) of a line's tip, within 3 px of it. This keeps shapes
+  that nearly touch apart, since no line ends there. It also keeps apart the side-by-side tips of
+  a narrow neck, and a near miss that some other line merely points at;
 - it splits paper that was one 4-connected region into two pieces of at least 20 mm² each;
 - that loop needs at most 3 joins (a dashed line needs one per dash);
 - the join is no bigger than 2 kernels plus twice the widest line near it (half-widths capped
@@ -55,9 +63,19 @@ The first version (f59c007) had no tip rule. A self-review found it would weld s
 touch: probed, a diamond 0.5 mm inside a square got 4 joins and a star inside a circle got 3–5.
 It also sized the join limit from the median line width over the whole page, so a 3 mm line
 broken on a diagonal among thin lines wasn't mended, and dropped specks made a break with ink
-left in it look wider than it was. The rework fixed all three; each has a test that fails on the
-first version. Lines over about 3 mm wide still aren't mended (their ends fork into branches
-longer than the peel). The first version didn't mend those either.
+left in it look wider than it was. The rework (fca88fd) fixed all three; each has a test that
+fails on the first version.
+
+A second review of the rework found three more problems, each now with a test that fails on
+fca88fd:
+- a line 4 mm wide wasn't mended, because the fork arm's direction was 45° off;
+- a break within about 1 mm of a junction wasn't mended at gaps the closing can't reach, because
+  the short stub's direction ran into the other line;
+- a near miss counted as faced if an unrelated line end within 1 mm pointed at it.
+
+Probed after the fixes: breaks in lines 2–6 mm wide are mended (not 6 mm on a diagonal), and a
+T broken 0.8 mm wide, 0.6–2 mm from its crossbar, is mended. Rings, ellipses and tilted squares,
+thin and thick, give no line ends.
 
 On this page, settings from 0.5 to 3 mm all join exactly one break, the tree's. With the defaults
 the page gives 231 paths. The tree comes back as 210.2 × 220.9 mm outside and 209.6 × 216.6 mm

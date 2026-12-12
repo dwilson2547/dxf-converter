@@ -122,14 +122,16 @@ printed close to the paper's edge) does none of those and stays. Anything that s
 **Faded spots are mended, near misses are not.** Ink fades in places on a printed template, and a
 break a fraction of a millimetre wide turns a ring into one thin loop round its line, with no
 inside or outside edge. A closing would bridge it, but it would also bridge every dash, letter and
-pair of shapes that nearly touch. A break is where a line *ends*, so a join has to lie straight
-ahead of a line's tip: across to another end that points back at it, or through the corner where
-two ends' directions meet (a faded corner). Up to `--mend-breaks-mm` of line may be missing, and
+pair of shapes that nearly touch. A break is where a line *ends*, so a join has to start straight
+ahead of a line's tip, touching it: across to another end that points back at it, through the
+corner where two ends' directions meet (a faded corner), or on to the ink the end points at (a
+line that faded short of the one it met). Up to `--mend-breaks-mm` of line may be missing, and
 specks of ink left in the faded spot count as ink. A join is kept only if it splits paper that
 was one region into two pieces of at least 20 mm² each, with at most three joins per loop and no
 join bigger than a gap and a line width or two. Shapes that nearly touch have no line ends there,
-so they stay apart; so do the two sides of a narrow neck, whose tips end side by side. Lines over
-about 3 mm wide aren't mended. The editor and the CLI preview circle each join in amber.
+so they stay apart; so do the two sides of a narrow neck, whose tips end side by side. Thick
+lines work too (checked to 6 mm): a square end's direction is read from the line behind it. The
+editor and the CLI preview circle each join in amber.
 
 **Crossings stay continuous** (centreline mode). Skeletonising cuts every stroke where another
 stroke touches it. The pieces are rejoined by pairing branches whose tangents run straight through,
@@ -317,7 +319,7 @@ Check what's running with `curl https://dxf-converter.danwils.com/api/version`.
 ## Status
 
 3.3.0: faded breaks mended; quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
-compare, admin panel; scan and photo modes; 196 tests passing (plus one opt-in test against the real bucket).
+compare, admin panel; scan and photo modes; 199 tests passing (plus one opt-in test against the real bucket).
 Where it's heading (signs, a guided flow): [`docs/plans/2026-12-12-print-workflow.md`](docs/plans/2026-12-12-print-workflow.md).
 
 Nothing persists across a restart — uploads live in a temp directory (an `emptyDir` in the
