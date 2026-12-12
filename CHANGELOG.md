@@ -13,10 +13,14 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
   but only if you knew to set it, and it also bridges every other near miss on the page.
 
 ### Added
-- **Mend breaks** (on by default, 1 mm; `--mend-breaks-mm`, under Advanced in the editor). Joins
-  a break in a line only where the join closes a loop round at least 20 mm² of paper, with at
-  most three joins per loop. Dashes, lettering and shapes that nearly touch are left as they
-  are. The editor circles each join and counts them in the stats.
+- **Mend breaks** (on by default, 1 mm, at most 3; `--mend-breaks-mm`, under Advanced in the
+  editor). Joins a break in a line only where the join lies straight ahead of a line's tip (to
+  another end, or through a faded corner) and closes a loop round at least 20 mm² of paper, with
+  at most three joins per loop. Specks of ink left in the faded spot count toward the gap.
+  Dashes, lettering, shapes that nearly touch and narrow necks are left as they are. The editor
+  and the CLI preview circle each join in amber, and the editor counts them in the stats.
+- The API refuses out-of-range Flatten (0–10 mm), Close gaps (0–2 mm) and Mend breaks (0–3 mm)
+  with a 422.
 
 ## 3.2.0 — 2026-12-12
 

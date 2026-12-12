@@ -1,14 +1,18 @@
 """Overlay render so you can check the trace before opening CAD.
 
 Faded scan underneath, extracted vectors in green on top, rejected artifacts
-boxed in red. If something got thrown away that you wanted, this is where you
-see it.
+boxed in red, mended breaks circled in amber. If something got thrown away that
+you wanted, or joined that shouldn't be, this is where you see it.
 """
 
 from __future__ import annotations
 
 import numpy as np
 import cv2
+
+
+REJECTED_BGR = (0, 0, 235)
+MENDED_BGR = (62, 163, 224)        # the editor's amber, #e0a33e
 
 
 def _bgr(hex_color: str | None, fallback=(0, 160, 0)):
@@ -38,8 +42,12 @@ def render(gray: np.ndarray, paths_px, report, out_path: str, max_dim: int = 160
     for bad in report.get("rejects", []):
         x, y, w, h = (v * up for v in bad["bbox"])
         pad = 6
+        if bad["reason"] == "mended":       # ink added, not thrown away
+            cv2.circle(canvas, (x + w // 2, y + h // 2), max(w, h) // 2 + 4 * pad,
+                       MENDED_BGR, 3)
+            continue
         cv2.rectangle(canvas, (x - pad, y - pad), (x + w + pad, y + h + pad),
-                      (0, 0, 235), 3)
+                      REJECTED_BGR, 3)
 
     for n, (pts, closed) in enumerate(paths_px):
         poly = np.round(pts[:, ::-1] * up).astype(np.int32)   # (row,col) -> (x,y)

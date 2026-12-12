@@ -13,10 +13,11 @@ import time
 
 import numpy as np
 from fastapi import HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from dxfconv import Config, dxfout, pdf
 from dxfconv.pipeline import apply_origin, extract
+from dxfconv.preprocess import MEND_MAX_MM
 
 WORKDIR = os.path.join(tempfile.gettempdir(), "dxfconv-uploads")
 ALLOWED = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp", ".pdf"}
@@ -50,11 +51,13 @@ class Settings(BaseModel):
     upsample: int = 0
     dpi: float | None = None
     scale: float = 1.0
-    flatten_mm: float = 3.0
+    # Morphology sizes are bounded: each costs time under the one conversion
+    # slot, and mending's pairing grows with the square of its reach.
+    flatten_mm: float = Field(3.0, ge=0, le=10)
     threshold: str = "otsu"
     threshold_value: int = 200
-    close_gaps_mm: float = 0.0
-    mend_breaks_mm: float = 1.0
+    close_gaps_mm: float = Field(0.0, ge=0, le=2)
+    mend_breaks_mm: float = Field(1.0, ge=0, le=MEND_MAX_MM)
     border_margin_mm: float = 3.0
     min_area_mm2: float = 0.30
     min_length_mm: float = 6.0

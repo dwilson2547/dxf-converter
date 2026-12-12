@@ -176,6 +176,16 @@ def test_convert_reports_mended_breaks_where_they_are(client):
     assert off["report"]["mended"] == 0 and len(off["paths"]) == 1
 
 
+def test_convert_bounds_the_morphology_sizes(client):
+    """Each runs under the one conversion slot; mending's pairing grows with
+    the square of its reach."""
+    uid = upload(client)
+    for field, value in (("mend_breaks_mm", 50), ("close_gaps_mm", 50),
+                         ("flatten_mm", 500), ("mend_breaks_mm", -1)):
+        res = client.post(f"/api/convert/{uid}", json={field: value})
+        assert res.status_code == 422, (field, value)
+
+
 def test_scan_is_served_back(client):
     uid = upload(client)
     res = client.get(f"/api/scan/{uid}")

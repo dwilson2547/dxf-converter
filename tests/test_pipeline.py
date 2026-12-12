@@ -256,14 +256,15 @@ def test_loop_crossed_by_a_line_still_closes(tmp_path):
 
 # --- mending faded breaks ---------------------------------------------------
 
-def _gap(img, angle_deg, r_mm, width_mm, center=(60, 60)):
-    """Erase the ring's line across a short arc: a spot where the ink faded."""
+def _gap(img, angle_deg, r_mm, width_mm, center=(60, 60), depth_mm=1.0):
+    """Erase the ring's line across a short arc: a spot where the ink faded.
+    `depth_mm` is how far across the line the erase reaches."""
     import math
     a = math.radians(angle_deg)
     cx, cy = mm(center[0]) + mm(r_mm) * math.cos(a), mm(center[1]) + mm(r_mm) * math.sin(a)
     tx, ty = -math.sin(a), math.cos(a)            # along the line
     h = width_mm / 2 * PX_PER_MM
-    nx, ny = math.cos(a) * mm(0.5), math.sin(a) * mm(0.5)
+    nx, ny = math.cos(a) * mm(depth_mm / 2), math.sin(a) * mm(depth_mm / 2)
     pts = np.array([[cx - tx * h - nx, cy - ty * h - ny], [cx + tx * h - nx, cy + ty * h - ny],
                     [cx + tx * h + nx, cy + ty * h + ny], [cx - tx * h + nx, cy - ty * h + ny]])
     cv2.fillPoly(img, [np.round(pts).astype(np.int32)], 255)
@@ -368,6 +369,123 @@ def test_shapes_that_nearly_touch_stay_apart(tmp_path):
     r = convert(write_scan(tmp_path, draw), str(tmp_path / "near.dxf"), Config())
     assert r["preprocess"]["mended"] == 0
     assert r["paths"] == 4, "two rings, each with an inside and outside edge"
+
+
+def test_circle_nearly_inscribed_in_a_square_stays_apart(tmp_path):
+    """Two closed shapes nearly touching in four places: each join would
+    split two large corner pockets, but neither shape has a line end there."""
+    def draw(img):
+        cv2.rectangle(img, (mm(40), mm(40)), (mm(80), mm(80)), 0, mm(0.4))
+        cv2.circle(img, (mm(60), mm(60)), mm(19.3), 0, mm(0.4))     # 0.3 mm apart
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "inscribed.dxf"), Config())
+    assert r["preprocess"]["mended"] == 0
+    assert r["paths"] == 4, "square and circle, each with two edges"
+
+
+def test_corners_that_nearly_touch_a_line_stay_apart(tmp_path):
+    """A diamond whose corners come 0.5 mm from a square's sides: a short
+    join at each corner would split off a large pocket, but no line ends
+    there, so it is a near miss, not a break."""
+    def draw(img):
+        cv2.rectangle(img, (mm(40), mm(40)), (mm(80), mm(80)), 0, mm(0.4))
+        r = 20 - 0.4 - 0.5
+        pts = np.array([[mm(60 + r), mm(60)], [mm(60), mm(60 + r)],
+                        [mm(60 - r), mm(60)], [mm(60), mm(60 - r)]], np.int32)
+        cv2.polylines(img, [pts], True, 0, mm(0.4))
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "diamond.dxf"), Config())
+    assert r["preprocess"]["mended"] == 0
+    assert r["paths"] == 4
+
+
+def test_keyhole_neck_stays_open(tmp_path):
+    """Two line ends side by side (a neck 0.7 mm wide, 3 mm long) point the
+    same way; the paper between them is beside their tips, not ahead."""
+    import math
+    def draw(img):
+        half = (0.7 + 0.4) / 2
+        a = math.degrees(math.asin(half / 6))
+        cv2.ellipse(img, (mm(60), mm(60)), (mm(6), mm(6)), -90, a, 360 - a, 0, mm(0.4))
+        y0 = 60 - 6 * math.cos(math.radians(a))
+        for sx in (-1, 1):
+            cv2.line(img, (mm(60 + sx * half), mm(y0)), (mm(60 + sx * half), mm(y0 - 3)),
+                     0, mm(0.4))
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "keyhole.dxf"), Config())
+    assert r["preprocess"]["mended"] == 0
+    assert r["paths"] == 1
+
+
+def test_faded_corner_is_mended(tmp_path):
+    """Ink gone at a square's corner: the two ends point at the missing
+    corner, not at each other, and are joined through it (about 0.9 mm of
+    line missing, round the corner)."""
+    def draw(img):
+        cv2.rectangle(img, (mm(40), mm(40)), (mm(80), mm(80)), 0, mm(0.4))
+        cv2.circle(img, (mm(40), mm(40)), mm(0.45), 255, -1)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "corner.dxf"), Config())
+    assert r["preprocess"]["mended"] == 1
+    assert r["paths"] == 2
+
+
+def test_ink_left_in_a_faded_spot_counts_toward_the_gap(tmp_path):
+    """A 1.4 mm break with a dot of ink in the middle (too small to keep on
+    its own) has 0.9 mm of paper, within the default; without the dot it
+    would be too wide."""
+    def draw(img):
+        _ring(img)
+        _gap(img, 0, 30, 1.4)
+        cv2.rectangle(img, (mm(89.8), mm(59.75)), (mm(90.2), mm(60.25)), 0, -1)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "dot.dxf"), Config())
+    assert r["preprocess"]["mended"] == 1
+    assert r["paths"] == 2
+
+
+def test_narrow_slot_is_not_sealed(tmp_path):
+    """A U with legs 0.6 mm apart: its two ends sit side by side, not facing,
+    and sealing it would cut off a 24 mm2 slot."""
+    def u(img):
+        cv2.line(img, (mm(40), mm(30)), (mm(40), mm(70)), 0, mm(0.4))
+        cv2.line(img, (mm(41), mm(30)), (mm(41), mm(70)), 0, mm(0.4))
+        cv2.ellipse(img, (mm(40.5), mm(70)), (mm(0.5), mm(0.5)), 0, 0, 180, 0, mm(0.4))
+
+    r = convert(write_scan(tmp_path, u), str(tmp_path / "slot.dxf"), Config())
+    assert r["preprocess"]["mended"] == 0
+    assert r["paths"] == 1, "one outline round the U, slot open"
+
+
+def test_break_in_a_thick_line_among_thin_ones(tmp_path):
+    """How big a join may be comes from the line at the break, not from the
+    lines elsewhere on the page (here thin open strokes)."""
+    def draw(img):
+        cv2.circle(img, (mm(60), mm(60)), mm(30), 0, mm(3))
+        _gap(img, 45, 30, 0.8, depth_mm=4)
+        for i in range(12):                     # clear of the ring
+            y = mm(10 + 8 * i)
+            cv2.line(img, (mm(98), y), (mm(112), y), 0, mm(0.3))
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "thick.dxf"), Config())
+    assert r["preprocess"]["mended"] == 1
+    assert r["paths"] == 2 + 12
+
+
+def test_cli_preview_circles_a_mend_instead_of_boxing_it(tmp_path):
+    from dxfconv import preview
+    def draw(img):
+        _ring(img)
+        _gap(img, 0, 30, 0.4)
+
+    src = write_scan(tmp_path, draw)
+    r = convert(src, str(tmp_path / "p.dxf"), Config(), preview_path=str(tmp_path / "p.png"))
+    assert r["preprocess"]["mended"] == 1
+    img = cv2.imread(str(tmp_path / "p.png"))
+    red = np.all(img == preview.REJECTED_BGR, axis=2)
+    amber = np.all(img == preview.MENDED_BGR, axis=2)
+    assert not red.any(), "nothing was thrown away"
+    assert amber.any()
 
 
 def test_open_line_with_a_break_stays_broken(tmp_path):

@@ -109,47 +109,83 @@ def clean(bw: np.ndarray, cfg, px_per_mm: float):
         report["kept"] += 1
 
     mask = np.where(keep[labels], 255, 0).astype(np.uint8)
-    mask, mends = mend_breaks(mask, cfg.mend_breaks_mm * px_per_mm,
-                              MEND_MIN_ENCLOSED_MM2 * px_per_mm ** 2)
+    small = np.zeros(n, dtype=bool)
+    small[1:] = ~keep[1:] & (stats[1:, cv2.CC_STAT_AREA] < min_area)
+    mask, mends = mend_breaks(mask, cfg.mend_breaks_mm, px_per_mm,
+                              fragments=small[labels])
     report["mended"] = len(mends)
     report["rejects"].extend({"reason": "mended", "bbox": b} for b in mends)
     return mask, report
 
 
+MEND_MAX_MM = 3.0
+"""Largest break mending will look across; bounds its cost (the pairing of
+line ends grows with the square of the reach)."""
 MEND_MIN_ENCLOSED_MM2 = 20.0
 """A mend must close a loop round at least this much paper. Letter counters
 and the slivers between shapes that nearly touch are smaller than this."""
 MEND_MAX_BRIDGES = 3
 """A loop that needs more mends than this is a dashed or dotted line, drawn
 open on purpose, not a solid line with a few faded spots."""
+MEND_SPUR_MM = 0.5
+"""Skeleton whiskers shorter than this (edge noise, the fork a square line
+end skeletonises into) are peeled off before looking for line ends."""
+MEND_LOOK_MM = 1.0
+"""A line end's direction is taken over this much of the line behind it."""
+MEND_AHEAD_COS = 0.87
+"""A join must lie straight ahead of a line's tip, within 30 degrees: the
+paper beside two tips that end side by side (a keyhole's neck) is not a
+break. Two ends each pointing within 30 degrees of the other are joined
+straight across."""
+MEND_CORNER_SIN = 0.26
+"""Two ends that don't point at each other are joined at the point where
+their directions meet if they cross at more than 15 degrees: a corner whose
+point faded. Nearly parallel ends never meet within a gap."""
 
 
-def mend_breaks(mask: np.ndarray, max_gap_px: float, min_enclosed_px: float):
+def mend_breaks(mask: np.ndarray, max_gap_mm: float, px_per_mm: float,
+                fragments: np.ndarray | None = None):
     """Join breaks in a line where joining them closes a loop round a shape.
 
     Ink fades in places on a printed template, and a break of a fraction of a
     millimetre turns a ring (two edges, an inside and an outside) into one
-    long thin loop round the line. Bridges are proposed two ways: a closing
-    (fills breaks narrower than about the line is wide, and a line ending
-    just short of another), and a stroke between line ends that face each
-    other across a gap of up to `max_gap_px`, as wide as the line. Neither
-    is trusted: a bridge is kept only when it separates paper that was one
-    region into two pieces that are both large, using at most a few bridges
-    per loop. Bridges between dashes, between letters and between shapes
-    that nearly touch close nothing large, or need many bridges, and are
-    left out.
+    long thin loop round the line. A break is where a line *ends*, so joins
+    start from line ends: a stroke between two ends that face each other
+    across a gap of up to `max_gap_mm`, as wide as the thinner line, and a
+    closing (fills breaks narrower than about the line is wide, and a line
+    ending just short of another). A join is kept only if it lies straight
+    ahead of a line's tip, it is no bigger than a gap and a line or two, and
+    it separates paper that was one region into two pieces that are both
+    large, with at most a few joins per loop. Closed shapes that nearly touch
+    have no line ends there; dashes need a join each; letters enclose too
+    little.
 
-    Returns (mask, [bbox of each bridge kept, as x, y, w, h in pixels]).
+    `fragments` are the specks dropped before this: a faded spot often leaves
+    dots of ink, and they count as ink when measuring the gap a join crosses.
+    The gap is clamped to MEND_MAX_MM.
+
+    Returns (mask, [bbox of each join kept, as x, y, w, h in pixels]).
     """
+    max_gap_mm = min(max(max_gap_mm, 0.0), MEND_MAX_MM)
+    max_gap_px = max_gap_mm * px_per_mm
     k = _odd(max_gap_px)
     if k < 3 or not mask.any():
         return mask, []
     ink = mask > 0
+    # Half the line width at each ink pixel, capped so a filled blob doesn't
+    # count as a very wide line.
+    half = np.minimum(cv2.distanceTransform(ink.astype(np.uint8), cv2.DIST_L2, 5),
+                      max_gap_px)
+    prune = max(2, int(round(MEND_SPUR_MM * px_per_mm)))
+    ends, out_dir = _line_ends(ink, prune, max(3, int(round(MEND_LOOK_MM * px_per_mm))))
+    if len(ends) == 0:
+        return mask, []
+
     closed = cv2.morphologyEx(
         mask, cv2.MORPH_CLOSE,
         cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
-    ends, stroke_px = _end_bridges(ink, max_gap_px)
-    closed |= ends
+    solid = ink if fragments is None else ink | fragments
+    closed |= _end_strokes(solid, ends, out_dir, half, max_gap_px, prune)
     added = closed & ~ink
     if not added.any():
         return mask, []
@@ -163,8 +199,10 @@ def mend_breaks(mask: np.ndarray, max_gap_px: float, min_enclosed_px: float):
     area = np.bincount(after.ravel(), minlength=n_after)
     parent = np.zeros(n_after, dtype=np.int64)
     parent[after.ravel()] = before.ravel()
+    faced = _faced(bridges, n_bridges, _tips(ink, ends, out_dir, half, prune),
+                   out_dir, max_gap_px)
 
-    # Which large pieces of paper each bridge borders.
+    # Which large pieces of paper each faced bridge borders.
     h, w = mask.shape
     keys = []
     for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
@@ -174,15 +212,20 @@ def mend_breaks(mask: np.ndarray, max_gap_px: float, min_enclosed_px: float):
         p = after[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
         sel = (b > 0) & (p > 0)
         keys.append(b[sel].astype(np.int64) * n_after + p[sel])
-    # A bridge spans one gap and one line width. A bigger one is many
-    # proposals run together (a dashed line, a busy drawing), not a break.
-    span = 2 * k + 2 * stroke_px
-    too_big = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]) > span
     borders: dict[int, list[int]] = {}
     for key in np.unique(np.concatenate(keys)).tolist():
         bridge, piece = divmod(key, n_after)
-        if area[piece] >= min_enclosed_px and not too_big[bridge]:
+        if faced[bridge] and area[piece] >= min_enclosed(px_per_mm):
             borders.setdefault(bridge, []).append(piece)
+
+    # A bridge spans one gap and a line width or two. A bigger one is many
+    # proposals run together (a dashed line, a busy drawing), not a break.
+    for bridge in list(borders):
+        x, y, bw, bh = stats[bridge, :4]
+        win = (slice(max(0, y - k), y + bh + k), slice(max(0, x - k), x + bw + k))
+        line = 2 * float(half[win].max())
+        if max(bw, bh) > 2 * k + 2 * line:
+            del borders[bridge]
 
     # A bridge that borders two large pieces of what was one region splits
     # it. Count the bridges each split needs.
@@ -210,31 +253,163 @@ def mend_breaks(mask: np.ndarray, max_gap_px: float, min_enclosed_px: float):
     return mask, []
 
 
-def _end_bridges(ink: np.ndarray, max_gap_px: float):
-    """Strokes joining pairs of line ends up to `max_gap_px` apart.
+def min_enclosed(px_per_mm: float) -> float:
+    return MEND_MIN_ENCLOSED_MM2 * px_per_mm ** 2
 
-    The skeleton stops about half a line width short of where the ink does,
-    so the reach between two ends is the gap plus both half widths. Each
-    bridge is drawn as wide as the thinner of the two lines. Returns the
-    strokes and the typical line width at the ends, in pixels.
+
+_NB8 = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)]
+_WEIGHTS = np.array([[1, 2, 4], [128, 0, 8], [64, 32, 16]], np.float32)
+_RING = [(-1, -1), (-1, 0), (-1, 1), (0, 1), (1, 1), (1, 0), (1, -1), (0, -1)]
+
+
+def _tip_table() -> np.ndarray:
+    """For each 8-neighbour pattern: is the centre pixel the tip of a line?
+
+    One neighbour, or two that touch each other (the corner of a staircase
+    in an 8-connected skeleton, where a plain neighbour count says 2).
     """
-    from scipy.spatial import cKDTree
+    table = np.zeros(256, dtype=bool)
+    for code in range(256):
+        on = [_RING[i] for i in range(8) if code >> i & 1]
+        if len(on) == 1:
+            table[code] = True
+        elif len(on) == 2:
+            (a, b), (c, d) = on
+            table[code] = max(abs(a - c), abs(b - d)) == 1
+    return table
+
+
+_TIPS = _tip_table()
+
+
+def _line_ends(ink: np.ndarray, prune: int, look: int):
+    """Line ends of the ink's skeleton, and the direction each one points.
+
+    Tips are peeled off `prune` times first, which removes whiskers and the
+    fork a square end skeletonises into, and pulls every real end back by up
+    to `prune` pixels. Closed lines have no ends. Returns ((n, 2) x, y and
+    (n, 2) unit vectors pointing out of the line).
+    """
     from skimage.morphology import skeletonize
 
-    out = np.zeros(ink.shape, dtype=np.uint8)
     sk = skeletonize(ink).astype(np.uint8)
-    neighbours = cv2.filter2D(sk, -1, np.ones((3, 3), np.float32),
-                              borderType=cv2.BORDER_CONSTANT) - sk
-    ys, xs = np.nonzero((sk == 1) & (neighbours == 1))
-    if len(xs) < 2:
-        return out > 0, 0.0
-    half = cv2.distanceTransform(ink.astype(np.uint8), cv2.DIST_L2, 5)[ys, xs]
-    pts = np.stack([xs, ys], axis=1).astype(np.float64)
-    for i, j in cKDTree(pts).query_pairs(max_gap_px + 2 * float(half.max()) + 1):
-        if np.hypot(*(pts[i] - pts[j])) <= max_gap_px + half[i] + half[j] + 1:
-            width = max(1, int(round(2 * min(half[i], half[j]))))
-            cv2.line(out, (int(xs[i]), int(ys[i])), (int(xs[j]), int(ys[j])), 1, width)
-    return out > 0, 2 * float(np.median(half))
+    for _ in range(prune + 1):
+        code = cv2.filter2D(sk, cv2.CV_32F, _WEIGHTS,
+                            borderType=cv2.BORDER_CONSTANT).astype(np.int32)
+        tip = (sk == 1) & (_TIPS[code] | (code == 0))
+        if _ == prune:
+            break
+        sk[tip] = 0
+    ys, xs = np.nonzero(tip & (code > 0))
+    h, w = sk.shape
+    pts, dirs = [], []
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        seen, cy, cx = {(y, x)}, y, x
+        for _ in range(look):
+            step = [(cy + dy, cx + dx) for dy, dx in _NB8
+                    if 0 <= cy + dy < h and 0 <= cx + dx < w
+                    and sk[cy + dy, cx + dx] and (cy + dy, cx + dx) not in seen]
+            if not step:
+                break
+            cy, cx = step[0]            # orthogonal neighbours come first
+            seen.add((cy, cx))
+        v = np.array([x - cx, y - cy], dtype=np.float64)
+        n = np.hypot(*v)
+        if n >= 2:
+            pts.append((x, y))
+            dirs.append(v / n)
+    if not pts:
+        return np.zeros((0, 2)), np.zeros((0, 2))
+    return np.array(pts, dtype=np.float64), np.array(dirs)
+
+
+def _end_strokes(solid, ends, out_dir, half, max_gap_px: float, prune: int):
+    """Strokes joining pairs of line ends across no more than `max_gap_px`
+    of paper: straight across where the two ends point at each other, or
+    through the point where their directions meet where a corner faded.
+
+    An end sits up to half a line width plus the peeled-off whisker inside
+    the ink, so candidates are found within twice the gap (ink fragments may
+    stand in a faded spot) plus both of those; then the paper along the
+    stroke, where `solid` is false, is measured. Each stroke is drawn as wide
+    as the thinner of the two lines.
+    """
+    from scipy.spatial import cKDTree
+
+    out = np.zeros(solid.shape, dtype=np.uint8)
+    h, w = solid.shape
+    hw = half[ends[:, 1].astype(int), ends[:, 0].astype(int)]
+    reach = 2 * max_gap_px + 2 * prune + 1
+
+    def paper(a, b):
+        n = int(np.hypot(*(b - a))) + 2
+        along = np.round(a + np.outer(np.linspace(0.0, 1.0, n), b - a)).astype(int)
+        inside = ((along[:, 0] >= 0) & (along[:, 0] < w)
+                  & (along[:, 1] >= 0) & (along[:, 1] < h))
+        if not inside.all():
+            return np.inf
+        return np.count_nonzero(~solid[along[:, 1], along[:, 0]]) * np.hypot(*(b - a)) / (n - 1)
+
+    for i, j in cKDTree(ends).query_pairs(reach + 2 * float(hw.max())):
+        v = ends[j] - ends[i]
+        d = float(np.hypot(*v))
+        if d == 0 or d > reach + hw[i] + hw[j]:
+            continue
+        v /= d
+        width = max(1, int(round(2 * min(hw[i], hw[j]))))
+        if out_dir[i] @ v >= MEND_AHEAD_COS and out_dir[j] @ -v >= MEND_AHEAD_COS:
+            path = [ends[i], ends[j]]
+        else:
+            # Each end points ahead at the same spot: a corner whose point faded.
+            den = out_dir[i][0] * out_dir[j][1] - out_dir[i][1] * out_dir[j][0]
+            if abs(den) < MEND_CORNER_SIN:
+                continue
+            ti = ((ends[j] - ends[i])[0] * out_dir[j][1]
+                  - (ends[j] - ends[i])[1] * out_dir[j][0]) / den
+            tj = ((ends[j] - ends[i])[0] * out_dir[i][1]
+                  - (ends[j] - ends[i])[1] * out_dir[i][0]) / den
+            if ti <= 0 or tj <= 0:
+                continue
+            path = [ends[i], ends[i] + ti * out_dir[i], ends[j]]
+        if sum(paper(a, b) for a, b in zip(path, path[1:])) > max_gap_px + 1:
+            continue
+        pts = [tuple(int(round(c)) for c in p) for p in path]
+        for a, b in zip(pts, pts[1:]):
+            cv2.line(out, a, b, 1, width)
+    return out > 0
+
+
+def _tips(ink, ends, out_dir, half, prune: int) -> np.ndarray:
+    """Where each line stops: from its end on the peeled skeleton, out along
+    its direction to the last ink pixel."""
+    h, w = ink.shape
+    tips = ends.copy()
+    for n, ((x, y), d) in enumerate(zip(ends, out_dir)):
+        for step in range(1, int(np.ceil(half[int(y), int(x)])) + prune + 3):
+            px, py = int(round(x + d[0] * step)), int(round(y + d[1] * step))
+            if not (0 <= px < w and 0 <= py < h and ink[py, px]):
+                break
+            tips[n] = (px, py)
+    return tips
+
+
+def _faced(bridges, n_bridges, tips, out_dir, max_gap_px: float) -> np.ndarray:
+    """Which bridges lie straight ahead of a line's tip, within a gap."""
+    faced = np.zeros(n_bridges, dtype=bool)
+    h, w = bridges.shape
+    r = int(np.ceil(max_gap_px)) + 2
+    for (x, y), d in zip(tips.astype(int), out_dir):
+        y0, y1, x0, x1 = max(0, y - r), min(h, y + r + 1), max(0, x - r), min(w, x + r + 1)
+        win = bridges[y0:y1, x0:x1]
+        if not win.any():
+            continue
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        vx, vy = xx - x, yy - y
+        dist = np.hypot(vx, vy)
+        ahead = (vx * d[0] + vy * d[1]) >= MEND_AHEAD_COS * dist
+        faced[win[(win > 0) & (dist <= r) & ahead]] = True
+    faced[0] = False
+    return faced
 
 
 def _any_pixel(labels: np.ndarray, n: int) -> np.ndarray:

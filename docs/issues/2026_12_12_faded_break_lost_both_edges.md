@@ -30,19 +30,34 @@ still didn't join with a 2.6 mm kernel (measured). To bridge a gap regardless of
 proposal has to come from the line ends themselves.
 
 ## Fix
-`preprocess.mend_breaks`, on by default (`mend_breaks_mm` = 1.0), runs after the border and
-speck filters. Joins are proposed in two ways:
+`preprocess.mend_breaks`, on by default (`mend_breaks_mm` = 1.0, clamped to 3), runs after the
+border and speck filters. Line ends come from the skeleton after peeling 0.5 mm off every tip
+(whiskers and the fork a square end skeletonises into go), each with the direction of the last
+1 mm of line. Joins are proposed in two ways:
 - a closing of that size, which also covers a line ending just short of another;
-- a stroke between skeleton end points that are within the gap plus both half line widths of
-  each other, drawn as wide as the thinner line.
+- a stroke between two ends: straight across when each points within 30° of the other, or
+  through the point where their directions meet (crossing at more than 15°) when a corner
+  faded. The paper it crosses, counting the specks dropped just before as ink, must be at most
+  the setting. It is drawn as wide as the thinner line.
 
 A proposed join is kept only if all of these hold:
+- it lies straight ahead (within 30°) of a line's tip, within the gap. This is what keeps shapes
+  that nearly touch apart, since no line ends there, and the side-by-side tips of a narrow neck;
 - it splits paper that was one 4-connected region into two pieces of at least 20 mm² each;
 - that loop needs at most 3 joins (a dashed line needs one per dash);
-- the join is no bigger than 2 kernels plus 2 line widths. Without this, crowded proposals run
-  together into one blob that counts as a single join.
+- the join is no bigger than 2 kernels plus twice the widest line near it (half-widths capped
+  at the gap). Without this, crowded proposals run together into one blob that counts as a
+  single join.
 
 A final pass confirms that each split still happens with only the kept joins in place.
+
+The first version (f59c007) had no tip rule. A self-review found it would weld shapes that nearly
+touch: probed, a diamond 0.5 mm inside a square got 4 joins and a star inside a circle got 3–5.
+It also sized the join limit from the median line width over the whole page, so a 3 mm line
+broken on a diagonal among thin lines wasn't mended, and dropped specks made a break with ink
+left in it look wider than it was. The rework fixed all three; each has a test that fails on the
+first version. Lines over about 3 mm wide still aren't mended (their ends fork into branches
+longer than the peel). The first version didn't mend those either.
 
 On this page, settings from 0.5 to 3 mm all join exactly one break, the tree's. With the defaults
 the page gives 231 paths. The tree comes back as 210.2 × 220.9 mm outside and 209.6 × 216.6 mm
