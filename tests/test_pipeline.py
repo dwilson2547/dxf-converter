@@ -254,6 +254,133 @@ def test_loop_crossed_by_a_line_still_closes(tmp_path):
     assert r["paths"] == 2, "circle plus chord"
 
 
+# --- mending faded breaks ---------------------------------------------------
+
+def _gap(img, angle_deg, r_mm, width_mm, center=(60, 60)):
+    """Erase the ring's line across a short arc: a spot where the ink faded."""
+    import math
+    a = math.radians(angle_deg)
+    cx, cy = mm(center[0]) + mm(r_mm) * math.cos(a), mm(center[1]) + mm(r_mm) * math.sin(a)
+    tx, ty = -math.sin(a), math.cos(a)            # along the line
+    h = width_mm / 2 * PX_PER_MM
+    nx, ny = math.cos(a) * mm(0.5), math.sin(a) * mm(0.5)
+    pts = np.array([[cx - tx * h - nx, cy - ty * h - ny], [cx + tx * h - nx, cy + ty * h - ny],
+                    [cx + tx * h + nx, cy + ty * h + ny], [cx - tx * h + nx, cy - ty * h + ny]])
+    cv2.fillPoly(img, [np.round(pts).astype(np.int32)], 255)
+
+
+def _ring(img, r_mm=30, center=(60, 60)):
+    cv2.circle(img, (mm(center[0]), mm(center[1])), mm(r_mm), 0, mm(0.4))
+
+
+def test_faded_break_in_a_ring_is_mended(tmp_path):
+    """Regression: a faded spot in a printed tree outline broke its line, so
+    outline mode gave one thin loop round the line instead of the inside and
+    outside edges."""
+    def draw(img):
+        _ring(img)
+        _gap(img, 30, 30, 0.4)
+
+    src = write_scan(tmp_path, draw)
+    off = convert(src, str(tmp_path / "off.dxf"), Config(mend_breaks_mm=0))
+    on = convert(src, str(tmp_path / "on.dxf"), Config())
+
+    assert off["paths"] == 1, "without mending the break makes one loop round the line"
+    assert on["preprocess"]["mended"] == 1
+    assert on["paths"] == 2 and on["vectorize"]["closed"] == 2, "inside and outside edges"
+    mends = [r for r in on["preprocess"]["rejects"] if r["reason"] == "mended"]
+    x, y, w, h = mends[0]["bbox"]
+    import math
+    want = (mm(60) + mm(30) * math.cos(math.radians(30)), mm(60) + mm(30) * math.sin(math.radians(30)))
+    assert abs(x + w / 2 - want[0]) < mm(1) and abs(y + h / 2 - want[1]) < mm(1), "reported where it was"
+
+
+def test_two_breaks_on_one_ring_are_both_mended(tmp_path):
+    def draw(img):
+        _ring(img)
+        _gap(img, 30, 30, 0.4)
+        _gap(img, 200, 30, 0.8)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "two.dxf"), Config())
+    assert r["preprocess"]["mended"] == 2
+    assert r["paths"] == 2
+
+
+def test_break_wider_than_the_setting_is_left(tmp_path):
+    def draw(img):
+        _ring(img)
+        _gap(img, 30, 30, 1.6)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "wide.dxf"), Config())
+    assert r["preprocess"]["mended"] == 0
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "wide2.dxf"),
+                Config(mend_breaks_mm=2.5))
+    assert r["preprocess"]["mended"] == 1
+
+
+def test_dashed_ring_stays_dashed(tmp_path):
+    """A dashed line is open on purpose, even with gaps narrower than the
+    setting: closing it would take a bridge per dash."""
+    def draw(img):
+        _ring(img)
+        for a in range(0, 360, 10):
+            _gap(img, a, 30, 0.6)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "dash.dxf"),
+                Config(mode="centerline", min_length_mm=1))
+    assert r["preprocess"]["mended"] == 0
+    assert r["paths"] == 36
+
+
+def test_crowded_dashes_are_not_one_big_join(tmp_path):
+    """Regression (found on the real template at a wide setting, round its
+    dashed "Templates" oval and lettering): proposed joins between crowded
+    dashes ran together into one blob, which then counted as a single join
+    and closed the shape. Here, two staggered dashed rings 1 mm apart."""
+    def draw(img):
+        for r, off in ((10, 0), (11, 7.5)):
+            _ring(img, r_mm=r)
+            for a in np.arange(off, 360 + off, 15):
+                _gap(img, a, r, 1.0)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "crowd.dxf"),
+                Config(mend_breaks_mm=2.0, min_length_mm=0.5))
+    assert r["preprocess"]["mended"] == 0
+
+
+def test_small_nearly_closed_shape_is_left_alone(tmp_path):
+    """A letter-sized C: closing it would enclose less than the minimum."""
+    def draw(img):
+        _ring(img, r_mm=2)
+        _gap(img, 0, 2, 0.4)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "c.dxf"),
+                Config(min_length_mm=1))
+    assert r["preprocess"]["mended"] == 0
+
+
+def test_shapes_that_nearly_touch_stay_apart(tmp_path):
+    """Two rings 0.4 mm apart: a bridge would join them but close nothing."""
+    def draw(img):
+        _ring(img, r_mm=20, center=(35, 60))
+        _ring(img, r_mm=20, center=(75.8, 60))
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "near.dxf"), Config())
+    assert r["preprocess"]["mended"] == 0
+    assert r["paths"] == 4, "two rings, each with an inside and outside edge"
+
+
+def test_open_line_with_a_break_stays_broken(tmp_path):
+    def draw(img):
+        cv2.line(img, (mm(20), mm(60)), (mm(100), mm(60)), 0, mm(0.4))
+        cv2.rectangle(img, (mm(60), mm(55)), (mm(60.4), mm(65)), 255, -1)
+
+    r = convert(write_scan(tmp_path, draw), str(tmp_path / "line.dxf"),
+                Config(mode="centerline"))
+    assert r["preprocess"]["mended"] == 0
+    assert r["paths"] == 2
+
+
 # --- DXF hygiene: the actual Onshape requirement --------------------------
 
 def test_dxf_contains_only_geometry_on_one_layer(tmp_path):

@@ -54,6 +54,7 @@ class Settings(BaseModel):
     threshold: str = "otsu"
     threshold_value: int = 200
     close_gaps_mm: float = 0.0
+    mend_breaks_mm: float = 1.0
     border_margin_mm: float = 3.0
     min_area_mm2: float = 0.30
     min_length_mm: float = 6.0
@@ -198,6 +199,7 @@ def convert_file(src: str, settings: Settings) -> dict:
             "kept": report["preprocess"]["kept"],
             "dropped_border": report["preprocess"]["dropped_border"],
             "dropped_small": report["preprocess"]["dropped_small"],
+            "mended": report["preprocess"].get("mended", 0),
             "dropped_short": report["vectorize"]["dropped_short"],
             "dropped_spur": report["vectorize"]["dropped_spur"],
             "paths": len(paths_mm),

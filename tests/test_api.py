@@ -157,6 +157,25 @@ def test_convert_reports_rejected_artifacts_with_positions(client):
         assert r["w_mm"] > 0 and r["h_mm"] > 0
 
 
+def test_convert_reports_mended_breaks_where_they_are(client):
+    """The editor circles each join, so its position has to be the break's
+    (page millimetres, y up). A ring with its line erased at the top."""
+    def draw(img, mm):
+        cv2.circle(img, (mm(60), mm(60)), mm(30), 0, mm(0.4))
+        cv2.rectangle(img, (mm(59.8), mm(29)), (mm(60.2), mm(31)), 255, -1)
+
+    uid = upload(client, scan_bytes(draw))
+    body = client.post(f"/api/convert/{uid}", json={}).json()
+    assert body["report"]["mended"] == 1
+    assert len(body["paths"]) == 2, "inside and outside edges"
+    (m,) = [r for r in body["rejects"] if r["reason"] == "mended"]
+    assert m["x_mm"] + m["w_mm"] / 2 == pytest.approx(60, abs=1)
+    assert m["y_mm"] + m["h_mm"] / 2 == pytest.approx(120 - 30, abs=1)
+
+    off = client.post(f"/api/convert/{uid}", json={"mend_breaks_mm": 0}).json()
+    assert off["report"]["mended"] == 0 and len(off["paths"]) == 1
+
+
 def test_scan_is_served_back(client):
     uid = upload(client)
     res = client.get(f"/api/scan/{uid}")

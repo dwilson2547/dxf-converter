@@ -108,7 +108,141 @@ def clean(bw: np.ndarray, cfg, px_per_mm: float):
         keep[i] = True
         report["kept"] += 1
 
-    return np.where(keep[labels], 255, 0).astype(np.uint8), report
+    mask = np.where(keep[labels], 255, 0).astype(np.uint8)
+    mask, mends = mend_breaks(mask, cfg.mend_breaks_mm * px_per_mm,
+                              MEND_MIN_ENCLOSED_MM2 * px_per_mm ** 2)
+    report["mended"] = len(mends)
+    report["rejects"].extend({"reason": "mended", "bbox": b} for b in mends)
+    return mask, report
+
+
+MEND_MIN_ENCLOSED_MM2 = 20.0
+"""A mend must close a loop round at least this much paper. Letter counters
+and the slivers between shapes that nearly touch are smaller than this."""
+MEND_MAX_BRIDGES = 3
+"""A loop that needs more mends than this is a dashed or dotted line, drawn
+open on purpose, not a solid line with a few faded spots."""
+
+
+def mend_breaks(mask: np.ndarray, max_gap_px: float, min_enclosed_px: float):
+    """Join breaks in a line where joining them closes a loop round a shape.
+
+    Ink fades in places on a printed template, and a break of a fraction of a
+    millimetre turns a ring (two edges, an inside and an outside) into one
+    long thin loop round the line. Bridges are proposed two ways: a closing
+    (fills breaks narrower than about the line is wide, and a line ending
+    just short of another), and a stroke between line ends that face each
+    other across a gap of up to `max_gap_px`, as wide as the line. Neither
+    is trusted: a bridge is kept only when it separates paper that was one
+    region into two pieces that are both large, using at most a few bridges
+    per loop. Bridges between dashes, between letters and between shapes
+    that nearly touch close nothing large, or need many bridges, and are
+    left out.
+
+    Returns (mask, [bbox of each bridge kept, as x, y, w, h in pixels]).
+    """
+    k = _odd(max_gap_px)
+    if k < 3 or not mask.any():
+        return mask, []
+    ink = mask > 0
+    closed = cv2.morphologyEx(
+        mask, cv2.MORPH_CLOSE,
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
+    ends, stroke_px = _end_bridges(ink, max_gap_px)
+    closed |= ends
+    added = closed & ~ink
+    if not added.any():
+        return mask, []
+
+    # Paper is 4-connected where ink is 8-connected, so a diagonal touch of
+    # ink seals paper the same way it joins ink.
+    n_before, before = cv2.connectedComponents((~ink).astype(np.uint8), connectivity=4)
+    n_after, after = cv2.connectedComponents((~closed).astype(np.uint8), connectivity=4)
+    n_bridges, bridges, stats, _ = cv2.connectedComponentsWithStats(
+        added.astype(np.uint8), connectivity=8)
+    area = np.bincount(after.ravel(), minlength=n_after)
+    parent = np.zeros(n_after, dtype=np.int64)
+    parent[after.ravel()] = before.ravel()
+
+    # Which large pieces of paper each bridge borders.
+    h, w = mask.shape
+    keys = []
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+        y0, y1 = max(0, -dy), h - max(0, dy)
+        x0, x1 = max(0, -dx), w - max(0, dx)
+        b = bridges[y0:y1, x0:x1]
+        p = after[y0 + dy:y1 + dy, x0 + dx:x1 + dx]
+        sel = (b > 0) & (p > 0)
+        keys.append(b[sel].astype(np.int64) * n_after + p[sel])
+    # A bridge spans one gap and one line width. A bigger one is many
+    # proposals run together (a dashed line, a busy drawing), not a break.
+    span = 2 * k + 2 * stroke_px
+    too_big = np.maximum(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT]) > span
+    borders: dict[int, list[int]] = {}
+    for key in np.unique(np.concatenate(keys)).tolist():
+        bridge, piece = divmod(key, n_after)
+        if area[piece] >= min_enclosed_px and not too_big[bridge]:
+            borders.setdefault(bridge, []).append(piece)
+
+    # A bridge that borders two large pieces of what was one region splits
+    # it. Count the bridges each split needs.
+    splits: dict[tuple[int, int], list[int]] = {}
+    for bridge, pieces in borders.items():
+        for i, a in enumerate(pieces):
+            for c in pieces[i + 1:]:
+                if parent[a] == parent[c]:
+                    splits.setdefault((a, c), []).append(bridge)
+    splits = {s: bs for s, bs in splits.items() if len(bs) <= MEND_MAX_BRIDGES}
+
+    # With only the kept bridges in place (the other proposals gone), check
+    # each split still happens; drop the ones that don't until all hold.
+    where = _any_pixel(after, n_after)
+    while splits:
+        keep = sorted({b for bs in splits.values() for b in bs})
+        mended = ink | np.isin(bridges, keep)
+        _, final = cv2.connectedComponents((~mended).astype(np.uint8), connectivity=4)
+        held = {sp: bs for sp, bs in splits.items()
+                if final.flat[where[sp[0]]] != final.flat[where[sp[1]]]}
+        if len(held) == len(splits):
+            boxes = [[int(v) for v in stats[b, :4]] for b in keep]
+            return np.where(mended, 255, 0).astype(np.uint8), boxes
+        splits = held
+    return mask, []
+
+
+def _end_bridges(ink: np.ndarray, max_gap_px: float):
+    """Strokes joining pairs of line ends up to `max_gap_px` apart.
+
+    The skeleton stops about half a line width short of where the ink does,
+    so the reach between two ends is the gap plus both half widths. Each
+    bridge is drawn as wide as the thinner of the two lines. Returns the
+    strokes and the typical line width at the ends, in pixels.
+    """
+    from scipy.spatial import cKDTree
+    from skimage.morphology import skeletonize
+
+    out = np.zeros(ink.shape, dtype=np.uint8)
+    sk = skeletonize(ink).astype(np.uint8)
+    neighbours = cv2.filter2D(sk, -1, np.ones((3, 3), np.float32),
+                              borderType=cv2.BORDER_CONSTANT) - sk
+    ys, xs = np.nonzero((sk == 1) & (neighbours == 1))
+    if len(xs) < 2:
+        return out > 0, 0.0
+    half = cv2.distanceTransform(ink.astype(np.uint8), cv2.DIST_L2, 5)[ys, xs]
+    pts = np.stack([xs, ys], axis=1).astype(np.float64)
+    for i, j in cKDTree(pts).query_pairs(max_gap_px + 2 * float(half.max()) + 1):
+        if np.hypot(*(pts[i] - pts[j])) <= max_gap_px + half[i] + half[j] + 1:
+            width = max(1, int(round(2 * min(half[i], half[j]))))
+            cv2.line(out, (int(xs[i]), int(ys[i])), (int(xs[j]), int(ys[j])), 1, width)
+    return out > 0, 2 * float(np.median(half))
+
+
+def _any_pixel(labels: np.ndarray, n: int) -> np.ndarray:
+    """Flat index of a pixel of each label (whichever write lands last)."""
+    flat = labels.ravel()
+    out = np.full(n, -1, dtype=np.int64)
+    out[flat] = np.arange(flat.size)
+    return out
 
 
 BORDER_INK_FRACTION = 0.5

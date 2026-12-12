@@ -63,6 +63,11 @@ class Config:
     close_gaps_mm: float = 0.0
     """Dilate-then-erode to bridge breaks in a stroke. Keep small."""
 
+    mend_breaks_mm: float = 1.0
+    """Join a break in a line up to this wide, but only where joining it
+    closes a loop round a shape (a faded spot in a printed outline). Unlike
+    Close gaps it leaves dashes, letters and near misses alone. 0 disables."""
+
     # --- artifact rejection ------------------------------------------------
     border_margin_mm: float = 3.0
     """Drop what lives in this band around the page edge: shapes reaching

@@ -27,7 +27,7 @@ const S = {
 
 const SETTINGS = ['mode', 'min_length_mm', 'border_margin_mm', 'simplify_mm',
   'smooth_mm', 'threshold', 'threshold_value', 'flatten_mm', 'close_gaps_mm',
-  'min_area_mm2', 'prune_spur_mm'];
+  'mend_breaks_mm', 'min_area_mm2', 'prune_spur_mm'];
 
 const PHOTO_SETTINGS = ['colors', 'upsample'];
 const PHOTO_FLAGS = ['circles', 'square'];
@@ -36,7 +36,7 @@ const DEFAULTS = {
   colors: 4, circles: true, square: false, upsample: 0, threshold_value: 200,
   mode: 'outline', min_length_mm: 6, border_margin_mm: 3, simplify_mm: 0.05,
   smooth_mm: 0.6, threshold: 'otsu', flatten_mm: 3, close_gaps_mm: 0,
-  min_area_mm2: 0.3, prune_spur_mm: 1.5,
+  mend_breaks_mm: 1, min_area_mm2: 0.3, prune_spur_mm: 1.5,
 };
 
 const MODE_HINT = {
@@ -453,9 +453,19 @@ function render() {
     }));
   }
 
+  // Breaks the converter joined: always shown, since it added ink there.
+  for (const r of S.rejects) {
+    if (r.reason !== 'mended') continue;
+    g.appendChild(el('circle', {
+      cx: r.x_mm + r.w_mm / 2, cy: S.page.height_mm - r.y_mm - r.h_mm / 2,
+      r: Math.max(r.w_mm, r.h_mm) / 2 + 2, 'stroke-width': 1.4 / k,
+    }, 'mend'));
+  }
+
   // What the filters threw away.
   if ($('showRejects').checked) {
     for (const r of S.rejects) {
+      if (r.reason === 'mended') continue;
       g.appendChild(el('rect', {
         x: r.x_mm - 1, y: S.page.height_mm - r.y_mm - r.h_mm - 1,
         width: r.w_mm + 2, height: r.h_mm + 2,
@@ -560,6 +570,7 @@ function renderStats() {
     <span class="k">Points</span><span class="v">${verts}</span>
     <span class="k">Border artifacts</span><span class="v">${r.dropped_border}</span>
     <span class="k">Specks</span><span class="v">${r.dropped_small}</span>
+    <span class="k">Breaks mended</span><span class="v">${r.mended || 0}</span>
     <span class="k">Too short</span><span class="v">${r.dropped_short}</span>`;
 }
 
@@ -863,7 +874,7 @@ function syncLabels() {
   const pairs = {
     min_length_mm: 'minLengthVal', border_margin_mm: 'borderVal',
     simplify_mm: 'simplifyVal', smooth_mm: 'smoothVal',
-    flatten_mm: 'flattenVal', close_gaps_mm: 'gapsVal',
+    flatten_mm: 'flattenVal', close_gaps_mm: 'gapsVal', mend_breaks_mm: 'mendVal',
     min_area_mm2: 'areaVal', prune_spur_mm: 'spurVal',
   };
   for (const key in pairs) {

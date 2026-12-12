@@ -53,6 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
                    default=d.threshold)
     g.add_argument("--threshold-value", type=int, default=d.threshold_value)
     g.add_argument("--close-gaps-mm", type=float, default=d.close_gaps_mm)
+    g.add_argument("--mend-breaks-mm", type=float, default=d.mend_breaks_mm,
+                   help="join a break up to this wide where it closes a loop "
+                        "round a shape (0 disables)")
 
     g = p.add_argument_group("artifact rejection")
     g.add_argument("--border-margin-mm", type=float, default=d.border_margin_mm)
@@ -89,6 +92,7 @@ def main(argv=None) -> int:
         threshold=args.threshold,
         threshold_value=args.threshold_value,
         close_gaps_mm=args.close_gaps_mm,
+        mend_breaks_mm=args.mend_breaks_mm,
         border_margin_mm=args.border_margin_mm,
         min_area_mm2=args.min_area_mm2,
         min_length_mm=args.min_length_mm,
@@ -152,7 +156,8 @@ def main(argv=None) -> int:
     print(f"  scan      {report['dpi']:g} DPI  ({report['dpi_source']})")
     print(f"  ink       {pre['kept']} regions kept, "
           f"{pre['dropped_border']} border artifacts, "
-          f"{pre['dropped_small']} specks dropped")
+          f"{pre['dropped_small']} specks dropped, "
+          f"{pre['mended']} breaks mended")
     print(f"  traced    {vec['segments']} segments -> {vec['kept']} paths "
           f"({vec['closed']} closed)")
     print(f"            {vec['dropped_spur']} spurs pruned, "

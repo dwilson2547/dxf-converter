@@ -173,6 +173,7 @@ kbd {
 .vert:hover { fill: #4da3ff; }
 .vert.sel { fill: #ffd166; stroke: #ffd166; }
 .reject { fill: none; stroke: var(--danger); stroke-dasharray: 4 3; }
+.mend { fill: none; stroke: #e0a33e; stroke-dasharray: 1 .6; }
 .band { fill: rgba(77,163,255,.12); stroke: var(--accent); stroke-dasharray: 4 3; }
 
 /* photo mode */
