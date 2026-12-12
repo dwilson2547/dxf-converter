@@ -26,8 +26,15 @@ embossed on the plate, per-shape thickness.
   different blacks become one colour, and keep a sign to **8 colours at most** (his dad's limit
   per print). Say so when a photo needs more.
 - **3MF for colour**: a base plate plus one part per group, named after its colour, so each part
-  can be given its filament in the slicer. Whether Bambu Studio should get the colour preset in
-  the file is an open question; check against a real import before building it.
+  can be given its filament in the slicer. Bambu Studio 2.09 reads standard 3MF colours
+  (`basematerials` `displaycolor`, `m:colorgroup`) from a 3MF it did not write and maps them to
+  filaments on import (source read 2026-12-12: `Plater.cpp` `standard_3mf_to_textured_meshes`,
+  `bbs_3mf.cpp` `MaterialColorResources`; 2.04 does not). So write each group's colour as a
+  standard 3MF colour rather than Bambu project settings, and check it on a real import.
+- **The import notice is expected**: Bambu Studio says "The 3mf is not from Bambu Lab, load
+  geometry data (and color data) only" for any 3MF whose `Application` metadata does not start
+  with `BambuStudio-`. Ours carries only geometry (and later colours), so nothing is lost. Don't
+  stamp the file as Bambu Studio's to silence it.
 - **Scale**: *Largest dimension* already rescales; the sign needs base size and margin too.
 
 ## 3. Guided flow
