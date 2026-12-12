@@ -163,22 +163,25 @@ def test_outline_near_the_page_edge_is_kept(tmp_path):
     assert r["extents_mm"]["width_mm"] == pytest.approx(100.0, abs=0.5)
 
 
-def test_stripes_off_the_edge_or_wider_than_the_band_are_rejected(tmp_path):
+@pytest.mark.parametrize("stripe_mm, why", [
+    ((1.0, 1.5), "1 mm in from the edge, wholly inside the band"),
+    ((1.0, 7.0), "wider than the band, but confined to the edge zone"),
+    ((0.5, 10.5), "10 mm wide, 0.5 mm in: a rendered PDF's white rim"),
+    ((0.0, 6.0), "a dark band on the edge itself"),
+])
+def test_edge_stripes_that_miss_the_edge_are_still_rejected(tmp_path, stripe_mm, why):
     """Lid shadows don't always sit on the very edge, or fit in the band."""
+    x0, x1 = stripe_mm
+
     def draw(img):
         cv2.circle(img, (mm(60), mm(60)), mm(30), 0, mm(0.5))
-        # 1 mm in from the left edge: never touches it, lies wholly in the band.
-        cv2.rectangle(img, (mm(1), mm(10)), (mm(1.5), mm(90)), 0, -1)
-        # A 6 mm dark band on the right edge: mostly outside the 3 mm band,
-        # but it touches the scan's edge.
-        h, w = img.shape
-        cv2.rectangle(img, (w - mm(6), mm(20)), (w - 1, mm(100)), 0, -1)
+        cv2.rectangle(img, (mm(x0), mm(10)), (mm(x1), mm(90)), 0, -1)
 
     src = write_scan(tmp_path, draw)
     r = convert(src, str(tmp_path / "stripes.dxf"), Config(mode="centerline"))
 
-    assert r["preprocess"]["dropped_border"] == 2
-    assert r["paths"] == 1
+    assert r["preprocess"]["dropped_border"] == 1, why
+    assert r["paths"] == 1, why
     assert r["extents_mm"]["width_mm"] == pytest.approx(60.0, abs=0.5)
 
 

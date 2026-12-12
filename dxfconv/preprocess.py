@@ -92,7 +92,8 @@ def clean(bw: np.ndarray, cfg, px_per_mm: float):
 
     for i in range(1, n):
         x, y, cw, ch, area = stats[i, :5]
-        if _is_border_artifact(x, y, cw, ch, area, in_band[i], w, h, margin):
+        if _is_border_artifact(x, y, cw, ch, area, in_band[i], w, h, margin,
+                               px_per_mm):
             report["dropped_border"] += 1
             report["rejects"].append(
                 {"reason": "border", "bbox": [int(x), int(y), int(cw), int(ch)],
@@ -111,8 +112,14 @@ def clean(bw: np.ndarray, cfg, px_per_mm: float):
 
 
 BORDER_INK_FRACTION = 0.5
-"""A shape reaching into the border band is only dropped (unless it touches
-the scan's edge) when at least this share of its ink lies inside the band."""
+"""Dropped when at least this share of a shape's ink lies inside the band."""
+BORDER_ZONE_MARGINS = 3
+"""Dropped when the shape never gets further from an edge than this many
+border margins: a shadow wider than the band but confined to the edge."""
+EDGE_TOUCH_MM = 1.0
+"""Within this of the scan's edge counts as touching it. Thresholding can
+leave a stripe a pixel short, and a rendered PDF has a white rim where the
+embedded scan stops short of the page (about 0.5 mm on a real one)."""
 
 
 def _ink_in_band(labels: np.ndarray, n: int, margin: int) -> np.ndarray:
@@ -125,19 +132,26 @@ def _ink_in_band(labels: np.ndarray, n: int, margin: int) -> np.ndarray:
     return np.bincount(labels[band], minlength=n)
 
 
-def _is_border_artifact(x, y, cw, ch, area, ink_in_band, w, h, margin) -> bool:
-    """Scanner edge stripes run along the page edge; drawings only come near it.
+def _is_border_artifact(x, y, cw, ch, area, ink_in_band, w, h, margin,
+                        px_per_mm) -> bool:
+    """Scanner edge stripes live along the page edge; drawings only visit it.
 
-    A stripe touches the scan's edge or lies almost wholly inside the band. A
-    large outline that merely swings within a few mm of the edge (a template
-    printed close to the paper's edge) has nearly all of its ink well inside
-    the page, so it is kept.
+    Of the shapes reaching into the band, a stripe or shadow touches the
+    scan's edge, stays in a strip a few margins wide along it, or has most of
+    its ink in the band. A large outline that merely swings within a few mm of
+    the edge (a template printed close to the paper's edge) does none of
+    these, so it is kept.
     """
     if margin <= 0 or not (x < margin or y < margin or
                            x + cw > w - margin or y + ch > h - margin):
         return False
-    touches_edge = x == 0 or y == 0 or x + cw == w or y + ch == h
-    return touches_edge or ink_in_band >= BORDER_INK_FRACTION * area
+    gap = min(x, y, w - (x + cw), h - (y + ch))
+    if gap < max(1.0, EDGE_TOUCH_MM * px_per_mm):
+        return True
+    zone = BORDER_ZONE_MARGINS * margin
+    if x + cw <= zone or y + ch <= zone or x >= w - zone or y >= h - zone:
+        return True
+    return ink_in_band >= BORDER_INK_FRACTION * area
 
 
 def build_mask(path: str, cfg):

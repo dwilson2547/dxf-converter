@@ -22,10 +22,18 @@ Measured on the regions the old rule dropped:
 | the template | 15 px speck | 100 % | no (1 px away) |
 
 ## Fix
-A region reaching into the band is a border artifact only if it touches the scan's edge or has at
-least half its ink inside the band (`_is_border_artifact`). The sample still drops its 4 stripes;
-the template keeps the tree and drops only the speck. Regression tests: a 100 mm circle 1.5 mm from
-the edge is kept; a stripe 1 mm in from the edge and a 6 mm band on the edge are both dropped.
+A region reaching into the band is a border artifact only if (`_is_border_artifact`):
+- it comes within 1 mm of the scan's edge. Thresholding can leave a stripe a pixel short, and a
+  rendered PDF has a white rim where the scan stops short of the page (6 px, 0.5 mm, on the
+  right side of this one);
+- it stays within three margins (9 mm) of an edge: a shadow wider than the band;
+- or at least half its ink is inside the band.
+
+The sample still drops its 4 stripes; the template keeps the tree (1.9 mm away, spans the page,
+1.3 % in band) and drops only the speck. Regression tests: a 100 mm circle 1.5 mm from the edge is
+kept; stripes 1–1.5 mm, 1–7 mm, 0.5–10.5 mm and 0–6 mm from the edge are all dropped. The
+self-review of the first version (edge contact had to be exact, no zone rule) found the 1–7 mm and
+0.5–10.5 mm cases.
 
 ## Also seen on this scan
 In outline mode the tree came back as one loop running round both edges of its printed line: the

@@ -93,10 +93,10 @@ lines rather than a traced outline.
 
 **Two kinds of scanner dirt, two rules.** Dust specks are small, so an area threshold catches them.
 Edge stripes — the dark band down the margin where the lid doesn't seal — are *long and thin*, so
-they sail straight through any size filter. Those need `--border-margin-mm`: anything that touches
-the scan's edge, or has most of its ink inside that band, goes. A drawing that only swings into the
-band (a template printed close to the paper's edge) keeps nearly all its ink inside the page and
-stays. Anything that survives both still has to clear `--min-length-mm` of actual traced length.
+they sail straight through any size filter. Those need `--border-margin-mm`: of the shapes reaching
+into that band, any that comes within 1 mm of the scan's edge, stays within three margins of it, or
+has most of its ink inside the band goes. A drawing that only swings into the band (a template
+printed close to the paper's edge) does none of those and stays. Anything that survives both still has to clear `--min-length-mm` of actual traced length.
 
 **Crossings stay continuous** (centreline mode). Skeletonising cuts every stroke where another
 stroke touches it. The pieces are rejoined by pairing branches whose tangents run straight through,
@@ -126,7 +126,7 @@ what's on screen without re-detecting, so hand edits are kept (and it's undoable
 | `--scale` | `1.0` | Correction factor for the finished geometry |
 | `--flatten-mm` | `3.0` | Divides out paper tone and scanner shading. Must exceed stroke width |
 | `--threshold` | `otsu` | `otsu`, `adaptive` (uneven lighting), or `fixed` |
-| `--border-margin-mm` | `3.0` | Rejects edge stripes: ink touching the scan's edge or mostly inside this band |
+| `--border-margin-mm` | `3.0` | Rejects edge stripes: shapes in this band that touch the edge, hug it, or sit mostly in it |
 | `--min-area-mm2` | `0.30` | Speck pre-filter |
 | `--min-length-mm` | `6.0` | The real "lines only" rule. Raise to be more aggressive |
 | `--mode` | `outline` | `outline` keeps the true edge; `centerline` gives cleaner topology |

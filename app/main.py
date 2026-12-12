@@ -24,11 +24,11 @@ from fastapi.staticfiles import StaticFiles
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from dxfconv import __version__, pdf                         # noqa: E402
+from dxfconv import __version__                              # noqa: E402
 from app import accounts, admin_api, oidc, scans             # noqa: E402
 from app.editing import (ALLOWED, MAX_BYTES, WORKDIR, ExportRequest,  # noqa: E402
                          Settings, convert_file, export_response, make_room,
-                         upload_path as _scan_path)
+                         render_pdf, upload_path as _scan_path)
 
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -71,10 +71,7 @@ async def upload(file: UploadFile = File(...)):
 
     pdf_pages = None
     if ext == ".pdf":
-        try:
-            page = await run_in_threadpool(pdf.render_first_page, data)
-        except pdf.PdfError as e:
-            raise HTTPException(400, str(e))
+        page = await run_in_threadpool(render_pdf, data)
         data, ext, pdf_pages = page.png, ".png", page.pages
 
     make_room(len(data))

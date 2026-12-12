@@ -10,13 +10,15 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 - **PDF input**, in the web UI and the CLI. The first page is rendered at upload, at the embedded
   scan's own resolution, to a PNG that records its DPI, so it converts at the same size as the
   image inside it. Everything past the upload, saved scans included, sees only that PNG. A
-  multi-page PDF says which page it used. Needs `pypdfium2`.
+  multi-page PDF says which page it used. Rendering takes the conversion slot (same wait, same
+  503 when busy). Needs `pypdfium2`.
 
 ### Fixed
 - **A drawing near the page edge was dropped as a scanner edge stripe.** The border rule threw
   out anything reaching within `border_margin_mm` (3 mm) of the edge, so a printed template whose
-  biggest shape ran to 1.9 mm from the paper's edge lost that shape. Now only ink that touches the
-  scan's edge or lies mostly inside the band is dropped
+  biggest shape ran to 1.9 mm from the paper's edge lost that shape. Now a shape in the band is
+  dropped only if it comes within 1 mm of the scan's edge, stays within three margins of it, or
+  has most of its ink in the band
   ([issue](docs/issues/2026_12_12_template_near_edge_dropped_as_border.md)).
 
 ## 3.0.1 — 2026-10-10

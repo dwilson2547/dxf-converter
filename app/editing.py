@@ -15,7 +15,7 @@ import numpy as np
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from dxfconv import Config, dxfout
+from dxfconv import Config, dxfout, pdf
 from dxfconv.pipeline import apply_origin, extract
 
 WORKDIR = os.path.join(tempfile.gettempdir(), "dxfconv-uploads")
@@ -81,6 +81,23 @@ class ExportRequest(BaseModel):
     layer: str = "PROFILE"
     scale: float = 1.0
     filename: str = "profile"
+
+
+def render_pdf(data: bytes) -> "pdf.PdfPage":
+    """A PDF upload as a PNG. It takes the conversion slot: a big page costs
+    about as much memory as a conversion, and the same timeout keeps renders
+    from piling up threads."""
+    if not CONVERT_LOCK.acquire(timeout=CONVERT_WAIT_S):
+        raise HTTPException(503, "The converter is busy — try again in a minute.")
+    try:
+        page = pdf.render_first_page(data)
+    except pdf.PdfError as exc:
+        raise HTTPException(400, str(exc))
+    finally:
+        CONVERT_LOCK.release()
+    if len(page.png) > MAX_BYTES:
+        raise HTTPException(413, "That PDF page renders too large (60 MB max).")
+    return page
 
 
 def upload_path(upload_id: str) -> str:

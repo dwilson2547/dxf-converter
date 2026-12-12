@@ -72,6 +72,22 @@ def test_pdf_upload_becomes_a_png_at_true_scale(client):
     assert len(conv["paths"]) == 2          # both edges of the 60 mm circle
 
 
+def test_pdf_upload_waits_for_the_conversion_slot(client, monkeypatch):
+    """Rendering a page costs what a conversion does, so it queues the same way."""
+    from app import editing
+    monkeypatch.setattr(editing, "CONVERT_WAIT_S", 0.1)
+    buf = io.BytesIO()
+    Image.open(io.BytesIO(scan_bytes())).save(buf, "PDF", resolution=DPI)
+
+    assert editing.CONVERT_LOCK.acquire(timeout=5)
+    try:
+        res = client.post("/api/upload",
+                          files={"file": ("scan.pdf", buf.getvalue(), "application/pdf")})
+    finally:
+        editing.CONVERT_LOCK.release()
+    assert res.status_code == 503
+
+
 def test_image_upload_has_no_pdf_pages(client):
     res = client.post("/api/upload", files={"file": ("scan.png", scan_bytes(), "image/png")})
     assert res.json()["pdf_pages"] is None
