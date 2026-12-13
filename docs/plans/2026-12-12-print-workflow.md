@@ -1,6 +1,6 @@
 # Photo → DXF → finished 3D print
 
-**Date:** 2026-12-12 · **Status:** step 1 shipped in 3.2.0 (faded-line mending for templates in 3.3.0); steps 2–3 not started
+**Date:** 2026-12-12 · **Status:** step 1 shipped in 3.2.0 (mending 3.3.0, offset 0 for tracing 3.3.1); step 2 slice 1 on main (2026-12-13); step 3 not started
 
 The goal is a workflow his parents can run on their own: upload a photo or scan, convert it,
 turn it into a 3D-printable part, set colours and size, and download a finished file. There are
@@ -17,6 +17,17 @@ Possible next steps, once she has used it: a sewn-line DXF layer for reference, 
 embossed on the plate, per-shape thickness.
 
 ## 2. Signs
+
+**Slice 1 (on main, 2026-12-13):** the editor's *Sign in colour* panel. Each layer is a colour
+(photo mode's per-ink layers), filled even-odd; the rest of the shape is the base colour, which
+starts as the photo's biggest non-ink colour (`palette.substrate`). Near shades merge (CIE ΔE,
+12), a colour near the base joins it, the smaller colour wins an overlap, the count is checked
+against 8, and specks standing apart are circled. Flush (no backing: a flat mosaic, the way his
+October Seeburg print was built), or raised on a backing. The 3MF is one object of parts, each
+pointing into an `m:colorgroup`. Test case: his Seeburg emblem photo. **Still open:** the real
+import in 2.8.2 (he has to run it), groups chosen by selection rather than by layer, height per
+group, and base size and margin.
+
 - **Sharp features**: photo mode's lettering squaring and true circles already exist; check that
   they survive into the solid.
 - **Colour groups**: select paths and group them (e.g. all the letters as one "text" group), then
