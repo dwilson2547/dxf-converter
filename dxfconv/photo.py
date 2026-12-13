@@ -128,11 +128,16 @@ def build_palette(bgr: np.ndarray, k: int, inks: list[str]):
                                key=lambda i: counts[i]))]
         palette, bg_id, auto = centres.astype(np.float32), bg_c, True
 
+    # The biggest colour that is neither background nor ink: what the inks are
+    # printed on, and a sign's base colour.
+    counts = np.bincount(nearest(sample, palette), minlength=len(palette))
+    rest = [i for i in range(len(palette)) if i != bg_id and i not in ink_ids]
     info = {
         "auto": auto,
         "colors": [lab_to_hex(c) for c in palette],
         "background": lab_to_hex(palette[bg_id]),
         "inks": [lab_to_hex(palette[i]) for i in ink_ids],
+        "substrate": lab_to_hex(palette[max(rest, key=lambda i: counts[i])]) if rest else None,
     }
     return palette, ink_ids, bg_id, info
 

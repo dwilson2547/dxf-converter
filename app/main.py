@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dxfconv import __version__                              # noqa: E402
-from app import accounts, admin_api, oidc, scans, stencil_api  # noqa: E402
+from app import accounts, admin_api, oidc, scans, sign_api, stencil_api  # noqa: E402
 from app.editing import (ALLOWED, MAX_BYTES, WORKDIR, ExportRequest,  # noqa: E402
                          Settings, convert_file, export_response, make_room,
                          render_pdf, upload_path as _scan_path)
@@ -39,6 +39,7 @@ app.include_router(oidc.router)
 app.include_router(admin_api.router)
 app.include_router(scans.router)
 app.include_router(stencil_api.router)
+app.include_router(sign_api.router)
 
 
 @app.middleware("http")
