@@ -302,6 +302,43 @@ def test_request_size_is_capped(client):
 
 
 def test_offset_must_be_sane(client):
-    res = client.post("/api/stencil/preview",
-                      json={"paths": [as_path(box(0, 0, 50, 50))], "offset_mm": 0})
-    assert res.status_code == 422
+    for bad in (-1, 51):
+        res = client.post("/api/stencil/preview",
+                          json={"paths": [as_path(box(0, 0, 50, 50))], "offset_mm": bad})
+        assert res.status_code == 422, bad
+
+
+def test_zero_offset_gives_the_shape_itself_to_trace():
+    star = Polygon([(50 + 40 * math.cos(a) * (1 if i % 2 else 0.4),
+                     50 + 40 * math.sin(a) * (1 if i % 2 else 0.4))
+                    for i, a in enumerate(np.linspace(0, 2 * math.pi, 10, endpoint=False))])
+
+    out = stencil.outside(star, 0)
+    assert out.ok and out.pieces == 1
+    assert out.solid.symmetric_difference(star).area < 1e-6 * star.area   # points stay sharp
+    assert out.max_off_mm < 1e-6
+
+    ins = stencil.inside(star, 0, 25.4)
+    assert ins.edge.symmetric_difference(star).area < 1e-6 * star.area    # notches too
+    assert ins.max_off_mm < 1e-6
+    assert ins.solid.area == pytest.approx(star.buffer(25.4, quad_segs=stencil.QUAD_SEGS)
+                                           .area - star.area, rel=1e-6)
+    assert "trace" in stencil.describe(out) and "trace" in stencil.describe(ins)
+
+
+def test_zero_offset_previews_and_exports(client):
+    body = {"paths": [as_path(box(0, 0, 50, 50))], "offset_mm": 0, "thickness_mm": 3}
+    res = client.post("/api/stencil/preview", json=body)
+    assert res.status_code == 200, res.text
+    shape = res.json()["shapes"][0]
+    for kind in ("outside", "inside"):
+        assert shape[kind]["ok"] and shape[kind]["max_off_mm"] == 0
+        assert "trace" in shape[kind]["summary"]
+
+    res = client.post("/api/stencil/export/dxf", json={**body, "choices": ["outside"]})
+    assert res.status_code == 200
+    doc = ezdxf.read(io.StringIO(res.content.decode()))
+    (outline,) = [Polygon(np.asarray(e.get_points("xy"))) for e in doc.modelspace()]
+    assert outline.area == pytest.approx(2500, rel=1e-6)                 # 50 x 50, as drawn
+    assert client.post("/api/stencil/export/3mf",
+                       json={**body, "choices": ["inside"]}).status_code == 200

@@ -71,8 +71,10 @@ function stDrop(why) {
 async function stencilPreview() {
   clearError('stencilErr');
   const v = stRead();
-  for (const key of Object.keys(ST_FIELDS)) {
-    if (!(v[key] > 0)) { showError('stencilErr', 'Offset, thickness and border need a size above zero.'); return; }
+  // An offset of 0 is allowed: the stencil is then the shape itself, to trace.
+  if (!(v.offset_mm >= 0) || !(v.thickness_mm > 0) || !(v.border_mm > 0)) {
+    showError('stencilErr', 'Set an offset of 0 or more, and a thickness and border above zero.');
+    return;
   }
   localStorage.setItem(ST_KEY, JSON.stringify(v));
   const chosen = [...S.sel].filter((i) => S.paths[i] && visible(S.paths[i])).sort((a, b) => a - b);
@@ -122,6 +124,7 @@ function stDetail(body) {
 
 function stVerdict(kind, r) {
   if (!r.ok) return { cls: 'warn', text: r.summary };
+  if (S.stencil.body.offset_mm === 0) return { cls: 'ok', text: r.summary };
   if (r.max_off_mm <= ST_TRUE_MM) return { cls: 'ok', text: 'Sews true.' };
   const what = kind === 'outside' ? 'Points come out rounded' : 'Notches come out rounded';
   const extra = r.notes.length ? ` ${r.notes.join(' ')}` : '';
@@ -145,8 +148,8 @@ function stRenderList(why) {
     const kinds = ['inside', 'outside'].filter((k) => shape[k]);
     const opts = kinds.map((k) => {
       const r = shape[k];
-      const tag = !r.ok ? 'not possible' : r.max_off_mm <= ST_TRUE_MM ? 'sews true'
-        : `off by up to ${stFmt(r.max_off_mm)}`;
+      const tag = !r.ok ? 'not possible' : st.body.offset_mm === 0 ? 'exact shape, to trace'
+        : r.max_off_mm <= ST_TRUE_MM ? 'sews true' : `off by up to ${stFmt(r.max_off_mm)}`;
       return `<option value="${k}" ${r.ok ? '' : 'disabled'}>${ST_LABEL[k]} — ${tag}</option>`;
     }).join('');
     row.innerHTML = `
@@ -178,7 +181,8 @@ function stRenderList(why) {
   foot.textContent = (skipped
     ? `${skipped} selected line${skipped > 1 ? 's' : ''} left out: open, or not enclosing anything `
       + '(Close gaps under Advanced joins a broken line). '
-    : '') + 'Orange: the stencil. Pink dashes: the line the machine will sew.';
+    : '') + (st.body.offset_mm === 0 ? 'Orange: the stencil, the shape itself.'
+    : 'Orange: the stencil. Pink dashes: the line the machine will sew.');
   box.appendChild(foot);
 }
 

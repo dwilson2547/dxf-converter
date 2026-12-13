@@ -4,6 +4,14 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+## 3.3.1 — 2026-12-12
+
+### Changed
+- **Quilt stencils take a needle offset of 0.** Both stencils are then the shape itself (a solid,
+  or a window that size), along the middle of the drawn line, for tracing it onto the fabric and
+  sewing by hand where the foot strays too far from the line. The preview says so instead of
+  "sews true". Negative offsets are still refused.
+
 ## 3.3.0 — 2026-12-12
 
 ### Fixed

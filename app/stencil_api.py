@@ -31,7 +31,8 @@ MAX_POINTS = 20_000
 
 class StencilRequest(BaseModel):
     paths: list[Path]
-    offset_mm: float = Field(6.35, ge=0.5, le=50)
+    offset_mm: float = Field(6.35, ge=0, le=50)
+    """0: the stencil is the shape itself, to trace round and sew by hand."""
     kind: str = Field("both", pattern="^(outside|inside|both)$")
     border_mm: float = Field(25.4, ge=2, le=100)
     thickness_mm: float = Field(6.35, ge=0.5, le=50)

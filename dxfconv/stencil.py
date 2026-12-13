@@ -14,6 +14,9 @@ foot is round, so that is an offset by a disc:
 Neither is exact for every shape, so each result carries the line the machine
 will actually sew and how far it strays from the shape (``max_off_mm``).
 
+An offset of 0 makes both the shape itself (a solid, or a window that size), for
+tracing the line onto the fabric and sewing it by hand when no foot fits.
+
 Coordinates are page millimetres, Y up, as everywhere else.
 """
 
@@ -64,6 +67,7 @@ class Stencil:
     max_off_mm: float | None
     pieces: int
     notes: list[str] = field(default_factory=list)
+    offset: float = 0.0
 
     @property
     def ok(self) -> bool:
@@ -111,7 +115,7 @@ def outside(shape: Polygon, offset: float) -> Stencil:
                         f"{_fmt(offset)} off every side."])
     sewn = solid.buffer(offset, quad_segs=QUAD_SEGS)
     pieces = _count(solid)
-    st = Stencil("outside", solid, solid, sewn, _off(shape, sewn), pieces)
+    st = Stencil("outside", solid, solid, sewn, _off(shape, sewn), pieces, offset=offset)
     if pieces > 1:
         st.notes.append(f"Splits into {pieces} pieces where the shape is narrower than "
                         f"{_fmt(2 * offset)}; the machine can't follow it in one pass.")
@@ -126,13 +130,16 @@ def inside(shape: Polygon, offset: float, border: float) -> Stencil:
     sewn = window.buffer(-offset, quad_segs=QUAD_SEGS)
     plate_edge = window.buffer(border, quad_segs=QUAD_SEGS)
     solid = Polygon(_largest(plate_edge).exterior, [window.exterior.coords])
-    return Stencil("inside", solid, window, sewn, _off(shape, sewn), 1)
+    return Stencil("inside", solid, window, sewn, _off(shape, sewn), 1, offset=offset)
 
 
 def describe(st: Stencil) -> str:
     """One line for the editor: does it sew true, and if not, by how much."""
     if not st.ok:
         return st.notes[0] if st.notes else "No stencil."
+    if st.offset == 0:
+        return ("The shape itself: trace round it." if st.kind == "outside"
+                else "A window the shape's size: trace inside it.")
     if st.max_off_mm <= TRUE_MM:
         return f"Sews true (within {TRUE_MM} mm)."
     where = "points come out rounded" if st.kind == "outside" else "notches come out rounded"
