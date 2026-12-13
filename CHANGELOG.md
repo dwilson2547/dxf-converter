@@ -4,6 +4,21 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+## Unreleased
+
+### Added
+- **Signs in colour.** A *Sign in colour* panel turns the visible paths into a flat multi-colour
+  sign: each layer is a colour, filled even-odd, and the rest of the shape is the base colour
+  (photo mode now reports the photo's biggest non-ink colour as `palette.substrate`, the default
+  base). Flush (inlaid, flat face; no backing gives a flat mosaic) or raised on a backing. Near
+  shades merge into one filament (CIE ΔE, default 12), a colour near the base joins it, and the
+  smaller colour wins where two overlap. The preview fills the regions on the canvas, gives each
+  colour a swatch, counts the colours against the 8 an AMS print can take, and circles specks
+  standing apart. `/api/sign/preview` and `/api/sign/export/3mf`.
+- **Coloured 3MF.** One object made of parts, each pointing into an `m:colorgroup`, so Bambu Studio
+  (read in its 2.08.02 and 2.09.02 source) gives every part its own filament and keeps the parts
+  where they are; separate objects would each be dropped onto the bed.
+
 ## 3.3.1 — 2026-12-12
 
 ### Changed

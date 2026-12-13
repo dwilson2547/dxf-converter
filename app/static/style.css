@@ -329,3 +329,12 @@ button.danger.small { width: auto; }
 .st-shape .warn { color: #e0a33e; }
 .st-downloads { display: flex; gap: 8px; }
 .st-downloads button { flex: 1; }
+.sg-fill { fill-rule: evenodd; fill-opacity: 0.6; stroke: none; pointer-events: none; }
+.sg-outline { fill: none; stroke: #f0b54a; pointer-events: none; }
+.sg-speck { fill: none; stroke: #e0a33e; pointer-events: none; }
+.sg-colour { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0;
+             border-top: 1px solid var(--line); font-size: 13px; }
+.sg-colour input[type=color] { width: 32px; height: 26px; padding: 0; border: 1px solid var(--line);
+                               border-radius: 4px; background: none; flex: none; cursor: pointer; }
+.sg-colour .hint { margin: 2px 0 0; }
+#sgResults .warn { color: #e0a33e; }

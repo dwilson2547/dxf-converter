@@ -51,6 +51,28 @@ Bambu Studio (or any slicer); **Download DXF** gives the outlines. Bambu Studio 
 shape is skipped as "not enclosing anything", its line has a break that *Mend breaks* didn't join:
 raise *Mend breaks* (under Advanced) and Re-detect.
 
+### Signs in colour
+
+A flat multi-colour sign from what's on the canvas, for a printer with several filaments (an AMS
+on a Bambu P1S: at most 8 colours a print). Each layer is a colour: photo mode gives one per ink
+(pick the inks to get the right ones), and *OUTLINE* is the silhouette. The sign is everything the
+visible paths enclose; whatever no colour covers is the **base** colour, which starts as the
+photo's biggest non-ink colour (the cream of an enamel badge). Hide a layer to leave it out: hide
+*OUTLINE* to drop a rim. **Preview** fills each colour's region on the canvas and lists them with
+a swatch to change the colour.
+
+- **Flush** — colours inlaid into the base, one flat face. A backing of **0** is a flat mosaic,
+  every piece the same thickness.
+- **Raised** — colours stand up by the colour layer from a backing in the base colour.
+
+**Merge similar colours** (CIE ΔE, 12 by default) prints near shades as one filament, so letters
+that came out a few percent apart don't each take a colour; a colour close to the base joins it.
+Setting two swatches to the same colour merges them too. The count turns orange past 8. Pieces
+standing apart from the rest are listed, and tiny ones circled on the canvas: usually specks to
+select and delete. **Download 3MF** gives one object made of parts, one per colour, each carrying
+its colour (`m:colorgroup`): Bambu Studio asks which filament each colour gets, and the parts stay
+in place.
+
 ### Accounts and saved scans
 
 Anyone can upload, edit and download without an account. When the server has a database, image
@@ -320,8 +342,8 @@ Check what's running with `curl https://dxf-converter.danwils.com/api/version`.
 
 ## Status
 
-3.3.1: stencil offset 0 for tracing; 3.3.0: faded breaks mended; quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
-compare, admin panel; scan and photo modes; 201 tests passing (plus one opt-in test against the real bucket).
+Unreleased: signs in colour (coloured 3MF); 3.3.1: stencil offset 0 for tracing; 3.3.0: faded breaks mended; quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
+compare, admin panel; scan and photo modes; 218 tests passing (plus one opt-in test against the real bucket).
 Where it's heading (signs, a guided flow): [`docs/plans/2026-12-12-print-workflow.md`](docs/plans/2026-12-12-print-workflow.md).
 
 Nothing persists across a restart — uploads live in a temp directory (an `emptyDir` in the

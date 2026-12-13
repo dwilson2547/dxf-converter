@@ -215,6 +215,30 @@
       </div>
     </section>
 
+    <section id="signPanel">
+      <h2>Sign in colour</h2>
+      <p class="hint">Prints the visible paths as a flat sign for Bambu Studio, one part per
+         colour. Each layer is a colour; hide a layer under <em>Layers</em> to leave it out.
+         The size is the one under Result.</p>
+      <label>Style
+        <select id="sgStyle">
+          <option value="flush">Flush — colours inlaid, flat face</option>
+          <option value="raised">Raised — colours stand up from the base</option>
+        </select></label>
+      <label>Backing <span class="muted">(mm, in the base colour; 0: a flat mosaic)</span>
+        <input type="number" id="sgBacking" min="0" step="any"></label>
+      <label>Colour layer <span class="muted">(mm)</span>
+        <input type="number" id="sgLayer" min="0.1" step="any"></label>
+      <label>Merge similar colours <span class="muted">(0 keeps every shade)</span>
+        <input type="number" id="sgMerge" min="0" max="100" step="1"></label>
+      <button id="sgPreview">Preview</button>
+      <div class="error-strip" id="signErr" hidden></div>
+      <div id="sgResults" class="st-results"></div>
+      <div class="st-downloads">
+        <button id="sg3mf" class="primary" disabled>Download 3MF</button>
+      </div>
+    </section>
+
     <section>
       <h2>Export</h2>
       <p class="hint">Exports at the size shown under Result. To change it, set
@@ -259,6 +283,7 @@
 <script src="api.js"></script>
 <script src="app.js"></script>
 <script src="stencil.js"></script>
+<script src="sign.js"></script>
 <script src="scans.js"></script>
 <script src="admin.js"></script>
 </body>
