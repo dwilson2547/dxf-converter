@@ -1,6 +1,6 @@
 # Photo → DXF → finished 3D print
 
-**Date:** 2026-12-12 · **Status:** step 1 shipped in 3.2.0 (mending 3.3.0, offset 0 for tracing 3.3.1); step 2 slice 1 on main (2026-12-13); step 3 not started
+**Date:** 2026-12-12 · **Status:** step 1 shipped in 3.2.0 (mending 3.3.0, offset 0 for tracing 3.3.1); step 2 slice 1 shipped in 3.4.0 (2026-12-12); step 3 not started. **Resume** (paused 2026-12-12, back Tuesday 2026-12-15): *Next* under step 2
 
 The goal is a workflow his parents can run on their own: upload a photo or scan, convert it,
 turn it into a 3D-printable part, set colours and size, and download a finished file. There are
@@ -18,15 +18,25 @@ embossed on the plate, per-shape thickness.
 
 ## 2. Signs
 
-**Slice 1 (on main, 2026-12-13):** the editor's *Sign in colour* panel. Each layer is a colour
+**Slice 1 (3.4.0, 2026-12-12):** the editor's *Sign in colour* panel. Each layer is a colour
 (photo mode's per-ink layers), filled even-odd; the rest of the shape is the base colour, which
 starts as the photo's biggest non-ink colour (`palette.substrate`). Near shades merge (CIE ΔE,
 12), a colour near the base joins it, the smaller colour wins an overlap, the count is checked
 against 8, and specks standing apart are circled. Flush (no backing: a flat mosaic, the way his
 October Seeburg print was built), or raised on a backing. The 3MF is one object of parts, each
-pointing into an `m:colorgroup`. Test case: his Seeburg emblem photo. **Still open:** the real
-import in 2.8.2 (he has to run it), groups chosen by selection rather than by layer, height per
-group, and base size and margin.
+pointing into an `m:colorgroup`. Test case: his Seeburg emblem photo. He opened the prod-made
+Seeburg sign 3MF in his Bambu Studio 2.8.2 and said "that works very well" (2026-12-12). Code:
+`dxfconv/sign.py`, `app/sign_api.py`, `app/static/sign.js`, `threemf.write_colored_3mf`.
+
+**Next**, in this order unless he says otherwise:
+1. **Groups by selection**: select paths (all the letters) and give them one colour, instead of
+   only one colour per layer. Photo mode's ink layers stay the starting groups.
+2. **Height per group**: e.g. raised letters on a flush field.
+3. **Base size and margin** (see *Scale* below).
+4. Check that sharp features survive into the solid (below).
+
+Not checked yet: his parents' newer Bambu Studio importing a sign (read in the 2.09.02 source
+only), and a sign with more than 3 colours on a real print.
 
 - **Sharp features**: photo mode's lettering squaring and true circles already exist; check that
   they survive into the solid.
@@ -49,7 +59,7 @@ group, and base size and margin.
     `standard_3mf_to_textured_meshes`).
   - **2.04** reads neither.
 
-  Check the result on a real import in 2.8.2 before calling it done.
+  Checked on a real import in 2.8.2 (his word, 2026-12-12).
 - **The import notice is expected**: Bambu Studio says "The 3mf is not from Bambu Lab, load
   geometry data (and color data) only" for any 3MF whose `Application` metadata does not start
   with `BambuStudio-`. Ours carries only geometry (and later colours), so nothing is lost. Don't
