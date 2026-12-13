@@ -342,3 +342,11 @@ def test_zero_offset_previews_and_exports(client):
     assert outline.area == pytest.approx(2500, rel=1e-6)                 # 50 x 50, as drawn
     assert client.post("/api/stencil/export/3mf",
                        json={**body, "choices": ["inside"]}).status_code == 200
+
+
+def test_a_name_outside_ascii_still_downloads(client):
+    body = {"paths": [as_path(box(0, 0, 50, 50))], "choices": ["outside"], "filename": "Łódź"}
+    res = client.post("/api/stencil/export/3mf", json=body)
+    assert res.status_code == 200, res.text
+    assert 'filename="d.3mf"' in res.headers["content-disposition"]
+    assert client.post("/api/stencil/export/dxf", json=body).status_code == 200

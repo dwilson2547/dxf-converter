@@ -105,7 +105,8 @@ def export(fmt: str, req: StencilRequest):
     if not made:
         raise HTTPException(400, "No stencil to export: select closed shapes, and check the "
                                  "preview for shapes too small for this offset.")
-    safe = "".join(c for c in req.filename if c.isalnum() or c in "-_") or "stencil"
+    # ASCII only: the 3MF's header is Latin-1, and a name it can't carry is a 500.
+    safe = "".join(c for c in req.filename if c.isascii() and (c.isalnum() or c in "-_")) or "stencil"
 
     if fmt == "3mf":
         parts = [threemf.extrude(stencil.polygons(st.solid), req.thickness_mm,

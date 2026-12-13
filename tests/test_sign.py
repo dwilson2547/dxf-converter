@@ -95,6 +95,24 @@ def test_near_shades_print_as_one_filament_and_near_base_joins_the_base():
     assert len(apart.groups) == 5 and apart.colours == 6
 
 
+def test_a_colour_close_to_the_base_still_cuts_through_the_colour_around_it():
+    """White letters on a red field, the field filled under them (photo mode
+    fills an ink's holes that hold another ink): the letters print white."""
+    letters = box(10, 10, 20, 20)
+    paths = [path(box(0, 0, 50, 50), "INK1", RED), path(letters, "INK2", "#f8f8f8")]
+    s = sign.build(paths, WHITE)
+
+    (red,) = s.groups
+    assert red.area == pytest.approx(2500 - 100)
+    assert s.base_layers == ["INK2"]
+    assert s.base.area == pytest.approx(100) and s.base.contains(letters.centroid)
+
+
+def test_a_path_colour_we_cannot_read_prints_in_the_default_colour():
+    s = sign.build([path(PLATE, "OUTLINE"), path(BLOCK, "INK1", "red")], WHITE)
+    assert [g.color for g in s.groups] == [sign.DEFAULT_COLOUR]
+
+
 def test_colour_override_can_merge_two_layers():
     s = sign.build(plate_paths(), WHITE, colors={"INK2": RED})
     assert len(s.groups) == 1 and sorted(s.groups[0].layers) == ["INK1", "INK2"]
@@ -254,6 +272,15 @@ def test_export_3mf_downloads_with_its_name(client):
     assert 'filename="platesign.3mf"' in res.headers["content-disposition"]
     _, root = read_model(res.content)
     assert len(root.find(C3 + "resources").findall(C3 + "object")) == 4      # 3 parts + whole
+
+
+def test_a_name_outside_ascii_still_downloads(client):
+    body = {"paths": as_api(plate_paths()), "base_color": WHITE, "filename": "Łódź 標識"}
+    res = client.post("/api/sign/export/3mf", json=body)
+    assert res.status_code == 200, res.text
+    assert 'filename="d.3mf"' in res.headers["content-disposition"]
+    bad = as_api(plate_paths()[:2]); bad[1]["color"] = "red"
+    assert client.post("/api/sign/preview", json={"paths": bad, "base_color": WHITE}).status_code == 200
 
 
 def test_bad_requests_are_refused(client):

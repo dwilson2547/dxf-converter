@@ -91,7 +91,8 @@ def export(req: SignRequest):
     parts = sign.solids(s, req.backing_mm, req.layer_mm, req.style == "raised")
     if not parts:
         raise HTTPException(400, "Nothing to print.")
-    safe = "".join(c for c in req.filename if c.isalnum() or c in "-_") or "sign"
+    # ASCII only: the header is Latin-1, and a name it can't carry is a 500.
+    safe = "".join(c for c in req.filename if c.isascii() and (c.isalnum() or c in "-_")) or "sign"
     data = threemf.write_colored_3mf(parts, safe)
     return Response(data, media_type="model/3mf",
                     headers={"Content-Disposition": f'attachment; filename="{safe}.3mf"'})

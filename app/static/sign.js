@@ -19,6 +19,7 @@ S.sign = null;                           // { body, data, sig }
 S.signColors = {};                       // layer -> '#rrggbb' the user picked
 S.signBase = null;                       // the user's base colour, if picked
 let sgReq = 0;
+let sgFor = null;                        // the conversion the picks above were made on
 
 function sgLoad() {
   try {
@@ -35,6 +36,15 @@ function sgRead() {
   const v = { style: $('sgStyle').value };
   for (const [key, id] of Object.entries(SG_FIELDS)) v[key] = parseFloat($(id).value);
   return v;
+}
+
+/* Picks are keyed by layer name, and a new conversion (re-detect, another
+ * version) can give INK1 a different ink: start its picks afresh. */
+function sgPicksFor(report) {
+  if (sgFor === report) return;
+  S.signColors = {};
+  S.signBase = null;
+  sgFor = report;
 }
 
 function sgBaseColor() {
@@ -58,6 +68,7 @@ function sgDrop(why) {
 
 async function signPreview() {
   clearError('signErr');
+  sgPicksFor(S.report);
   const v = sgRead();
   if (!(v.backing_mm >= 0) || !(v.layer_mm >= 0.1) || !(v.merge_de >= 0)) {
     showError('signErr', 'Set a backing of 0 or more, a colour layer of at least 0.1 mm, '

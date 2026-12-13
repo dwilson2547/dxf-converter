@@ -133,7 +133,7 @@ def build(paths, base_color: str, merge_de: float = MERGE_DE,
         if layer == OUTLINE_LAYER:
             continue
         entry = layers.setdefault(layer, {"color": None, "polys": [], "paths": []})
-        entry["color"] = entry["color"] or norm_hex(color)
+        entry["color"] = entry["color"] or _path_colour(color)
         entry["polys"].append(poly)
         entry["paths"].append(i)
 
@@ -151,13 +151,14 @@ def build(paths, base_color: str, merge_de: float = MERGE_DE,
                                [name], list(e["paths"]), region))
 
     # One filament per colour: largest first, so a group takes the colour of
-    # the biggest area it joins. The base colour is fixed.
+    # the biggest area it joins. The base colour is fixed: a layer close to it
+    # keeps its region, as base, so it still cuts through a colour around it.
     found.sort(key=lambda g: -g.area)
     groups: list[Group] = []
-    base_layers: list[str] = []
+    as_base: list[Group] = []
     for g in found:
         if delta_e(g.color, base_color) < merge_de:
-            base_layers += g.layers
+            as_base.append(g)
             continue
         into = next((m for m in groups if delta_e(g.color, m.color) < merge_de), None)
         if into is None:
@@ -167,15 +168,26 @@ def build(paths, base_color: str, merge_de: float = MERGE_DE,
             into.paths += g.paths
             into.region = _clean(unary_union([into.region, g.region]))
 
-    # Disjoint: the smaller colour wins where two overlap.
+    # Disjoint: the smaller colour wins where two overlap, base included.
     taken = Polygon()
-    for g in sorted(groups, key=lambda g: g.area):
+    for g in sorted(groups + as_base, key=lambda g: g.area):
         g.region = _clean(g.region.difference(taken))
         taken = unary_union([taken, g.region])
     groups = [g for g in groups if not g.region.is_empty]
     groups.sort(key=lambda g: -g.area)
-    base = _clean(outline.difference(taken))
+    coloured = unary_union([g.region for g in groups]) if groups else Polygon()
+    base = _clean(outline.difference(coloured))
+    base_layers = [name for g in as_base for name in g.layers]
     return Sign(outline, base_color, base, groups, base_layers, skipped)
+
+
+def _path_colour(c: str | None) -> str | None:
+    """A path's own colour, or None when it has none we can read: it is then
+    printed in DEFAULT_COLOUR, which the editor's swatch can change."""
+    try:
+        return norm_hex(c)
+    except ValueError:
+        return None
 
 
 @dataclass
