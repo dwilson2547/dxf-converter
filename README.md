@@ -342,8 +342,8 @@ Check what's running with `curl https://dxf-converter.danwils.com/api/version`.
 
 ## Status
 
-Unreleased: signs in colour (coloured 3MF); 3.3.1: stencil offset 0 for tracing; 3.3.0: faded breaks mended; quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
-compare, admin panel; scan and photo modes; 218 tests passing (plus one opt-in test against the real bucket).
+3.4.0: signs in colour (coloured 3MF); 3.3.1: stencil offset 0 for tracing; 3.3.0: faded breaks mended; quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
+compare, admin panel; scan and photo modes; 222 tests passing (plus one opt-in test against the real bucket).
 Where it's heading (signs, a guided flow): [`docs/plans/2026-12-12-print-workflow.md`](docs/plans/2026-12-12-print-workflow.md).
 
 Nothing persists across a restart — uploads live in a temp directory (an `emptyDir` in the

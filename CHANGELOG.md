@@ -4,7 +4,7 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
-## Unreleased
+## 3.4.0 — 2026-12-12
 
 ### Added
 - **Signs in colour.** A *Sign in colour* panel turns the visible paths into a flat multi-colour
@@ -18,6 +18,10 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 - **Coloured 3MF.** One object made of parts, each pointing into an `m:colorgroup`, so Bambu Studio
   (read in its 2.08.02 and 2.09.02 source) gives every part its own filament and keeps the parts
   where they are; separate objects would each be dropped onto the bed.
+
+### Fixed
+- **An export name outside ASCII broke the stencil 3MF download** (a server error; the header
+  can't carry it). The name keeps its ASCII letters and digits.
 
 ## 3.3.1 — 2026-12-12
 
