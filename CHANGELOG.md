@@ -4,6 +4,21 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+## 3.5.0 — 2026-12-15
+
+### Changed
+- **Task-focused web UI redesign.** Replaced the 9-section sidebar with focused tabs (**Prepare**,
+  **CAD**, **Quilt**, **Sign**, and **Versions**), styled with `photo-dump` / `gyopart` dark and
+  light theme tokens (dark default, theme toggle in the top bar).
+- **Co-located controls.** Added *Select all closed* / *Clear* in **Quilt**, moved **Layers** and
+  the ink eyedropper directly into **Sign**, and gave each output tab its own filename field.
+
+### Added
+- **Interactive scaling in inches or millimetres.** Added an `in` / `mm` toggle and three scaling
+  modes on the **Prepare** tab: **2 Points** (pick two points on the drawing with vertex snapping
+  and enter the real distance), **Outer Diameter** (for circles and closed shapes), and
+  **Overall Size** (largest dimension). All scaling is undoable (`Ctrl+Z`).
+
 ## 3.4.0 — 2026-12-12
 
 ### Added
