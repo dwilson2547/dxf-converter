@@ -85,7 +85,7 @@ async function stencilPreview() {
   const body = {
     paths: chosen.map((i) => S.paths[i]),
     offset_mm: v.offset_mm, kind: v.kind, thickness_mm: v.thickness_mm, border_mm: v.border_mm,
-    filename: `${$('expName').value || 'profile'}-stencil`,
+    filename: ($('stName') && $('stName').value.trim()) || `${$('expName').value || 'profile'}-stencil`,
   };
   const token = ++stReq;
   const sig = stSig();                   // the geometry as sent, not as it is on return
@@ -266,6 +266,21 @@ function stencilInit() {
   $('stPreview').addEventListener('click', stencilPreview);
   $('st3mf').addEventListener('click', () => stencilDownload('3mf'));
   $('stDxf').addEventListener('click', () => stencilDownload('dxf'));
+  if ($('stSelectAll')) {
+    $('stSelectAll').addEventListener('click', () => {
+      S.sel.clear();
+      S.paths.forEach((p, i) => { if (p.closed && visible(p)) S.sel.add(i); });
+      S.selVert = null;
+      render();
+    });
+  }
+  if ($('stClearSel')) {
+    $('stClearSel').addEventListener('click', () => {
+      S.sel.clear();
+      S.selVert = null;
+      render();
+    });
+  }
   // A new scan, version or detection replaces the geometry; stSig catches
   // edits, this catches the page itself changing.
   document.addEventListener('scan-changed', () => stDrop());

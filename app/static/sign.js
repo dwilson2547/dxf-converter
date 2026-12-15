@@ -89,7 +89,7 @@ async function signPreview() {
     paths: shown.map((p) => ({ points: p.points, closed: p.closed, layer: p.layer, color: p.color })),
     base_color: sgBaseColor(), colors: { ...S.signColors },
     style: v.style, backing_mm: v.backing_mm, layer_mm: v.layer_mm, merge_de: v.merge_de,
-    filename: `${$('expName').value || 'profile'}-sign`,
+    filename: ($('sgName') && $('sgName').value.trim()) || `${$('expName').value || 'profile'}-sign`,
   };
   const token = ++sgReq;
   const sig = sgSig();

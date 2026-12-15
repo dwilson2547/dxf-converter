@@ -2,10 +2,10 @@
 
 /* Geometry is held in millimetres with the page origin and Y pointing up, the
  * same convention the DXF uses. The SVG draws in "local" space, which is the
- * same millimetres but with Y pointing down, so the scan image lines up. Only
- * two helpers cross between them; everything else stays in model space. */
+ * same millimetres but with Y pointing down, so the scan image lines up. */
 
 const SVGNS = 'http://www.w3.org/2000/svg';
+const MM_PER_IN = 25.4;
 
 const S = {
   id: null,
@@ -23,7 +23,15 @@ const S = {
   hiddenLayers: new Set(),
   picking: false,
   pixels: null,           // the photo, drawn to a canvas for the eyedropper
+  units: 'in',            // 'in' | 'mm' for Prepare & Scaling
+  scaleMode: '2pt',       // '2pt' | 'diam' | 'box'
+  scalePick: null,        // null | { active: bool, pts: [[mx,my], ...], hover: [mx,my]|null, snapped: bool }
 };
+
+try {
+  const u = localStorage.getItem('dxfconv.units');
+  if (u === 'in' || u === 'mm') S.units = u;
+} catch (_) {}
 
 const SETTINGS = ['mode', 'min_length_mm', 'border_margin_mm', 'simplify_mm',
   'smooth_mm', 'threshold', 'threshold_value', 'flatten_mm', 'close_gaps_mm',
@@ -46,6 +54,45 @@ const MODE_HINT = {
     + 'half a stroke-width outside the true edge.',
 };
 
+/* ---------- theme & tabs ---------- */
+
+function syncThemeIcons() {
+  const dark = document.documentElement.dataset.theme !== 'light';
+  $('themeIconDark').hidden = !dark;
+  $('themeIconLight').hidden = dark;
+}
+
+function toggleTheme() {
+  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('dxfconv.theme', next); } catch (_) {}
+  syncThemeIcons();
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    const on = b.dataset.tab === name;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  document.querySelectorAll('.tab-pane').forEach((p) => {
+    p.hidden = p.id !== `tab-${name}`;
+  });
+  if (name !== 'prepare' && S.scalePick && S.scalePick.active) cancel2ptPick();
+}
+
+function fmtLen(mm) {
+  return S.units === 'in' ? `${(mm / MM_PER_IN).toFixed(3)} in` : `${mm.toFixed(2)} mm`;
+}
+
+function toUnitVal(mm) {
+  return S.units === 'in' ? mm / MM_PER_IN : mm;
+}
+
+function fromUnitVal(v) {
+  return S.units === 'in' ? v * MM_PER_IN : v;
+}
+
 /* ---------- coordinate helpers ---------- */
 
 const toLocal = (p) => [p[0], S.page.height_mm - p[1]];
@@ -62,8 +109,6 @@ function screenToLocal(evt) {
 
 /* ---------- undo ---------- */
 
-/* Undo entries hold the paths and the page size together: a rescale changes
- * both, and restoring one without the other would misalign the image. */
 const stateNow = () => JSON.stringify({ paths: S.paths, page: S.page });
 
 function restore(entry) {
@@ -101,11 +146,7 @@ function redo() {
   restore(S.redo.pop());
 }
 
-/* ---------- scale ----------
- * One control: "Largest dimension". Typing a size rescales what's on screen
- * right away (undoable, edits kept) and is sent as fit_mm on the next detect
- * so a re-detect comes back at the same size. Leaving it empty means "take
- * the scale from the scan's DPI". */
+/* ---------- scale ---------- */
 
 function maxExtent() {
   const ext = extents();
@@ -113,27 +154,214 @@ function maxExtent() {
 }
 
 function syncFitField() {
-  // After undo/redo the field shows the size actually on screen.
   if ($('fit_mm').value.trim() && S.paths.length) $('fit_mm').value = maxExtent().toFixed(2);
 }
 
-function applyFit() {
-  if (S.busy) return;
-  const target = parseFloat($('fit_mm').value);
-  const current = maxExtent();
-  if (!S.page || !current || !(target > 0) || Math.abs(target - current) < 1e-6) return;
-  const k = target / current;
+function scaleByFactor(k, toastMsg) {
+  if (S.busy || !S.page || !(k > 0) || Math.abs(k - 1) < 1e-6) return;
   snapshot();
   for (const p of S.paths) p.points = p.points.map(([x, y]) => [x * k, y * k]);
   S.page = { ...S.page, width_mm: S.page.width_mm * k, height_mm: S.page.height_mm * k };
   S.rejects = S.rejects.map((r) => ({
     ...r, x_mm: r.x_mm * k, y_mm: r.y_mm * k, w_mm: r.w_mm * k, h_mm: r.h_mm * k }));
+  const nextMax = maxExtent();
+  if (nextMax > 0) $('fit_mm').value = nextMax.toFixed(2);
   render();
   zoomFit();
-  toast(`Scaled to ${target.toFixed(2)} mm`);
+  if (toastMsg) toast(toastMsg);
 }
 
-/* Points as the user means them: a circle is one entity, not 360 samples. */
+function applyFit() {
+  const target = parseFloat($('fit_mm').value);
+  const current = maxExtent();
+  if (!current || !(target > 0)) return;
+  scaleByFactor(target / current, `Scaled to ${fmtLen(target)}`);
+}
+
+function pathBounds(p) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of p.points) {
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+  }
+  return Number.isFinite(x0) ? { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+function getDiameterCandidate() {
+  if (!S.paths.length) return null;
+  if (S.sel.size === 1) {
+    const idx = [...S.sel][0];
+    const p = S.paths[idx];
+    if (p && visible(p)) {
+      const b = pathBounds(p);
+      if (b) return { idx, path: p, diam: Math.max(b.w, b.h), source: p.kind === 'circle' ? 'Selected circle' : 'Selected shape' };
+    }
+  }
+  // Prefer largest true circle, then largest closed shape, then overall bounding box.
+  let bestCircle = null, bestClosed = null;
+  S.paths.forEach((p, idx) => {
+    if (!visible(p)) return;
+    const b = pathBounds(p);
+    if (!b) return;
+    const d = Math.max(b.w, b.h);
+    if (p.kind === 'circle' && (!bestCircle || d > bestCircle.diam)) {
+      bestCircle = { idx, path: p, diam: d, source: 'Detected circle' };
+    }
+    if (p.closed && (!bestClosed || d > bestClosed.diam)) {
+      bestClosed = { idx, path: p, diam: d, source: 'Largest closed shape' };
+    }
+  });
+  if (bestCircle) return bestCircle;
+  if (bestClosed) return bestClosed;
+  const ext = extents();
+  if (!ext) return null;
+  return { idx: -1, path: null, diam: Math.max(ext.hi[0] - ext.lo[0], ext.hi[1] - ext.lo[1]), source: 'Overall width/height' };
+}
+
+function updateScalePanel() {
+  document.querySelectorAll('.unit-lbl').forEach((el) => { el.textContent = S.units; });
+  $('unitIn').classList.toggle('active', S.units === 'in');
+  $('unitMm').classList.toggle('active', S.units === 'mm');
+
+  // Outer diameter readout
+  const cand = getDiameterCandidate();
+  if (cand && cand.diam > 0) {
+    $('diamSourceLbl').textContent = `${cand.source}:`;
+    $('diamMeasured').textContent = fmtLen(cand.diam);
+    $('applyDiamBtn').disabled = S.busy;
+  } else {
+    $('diamSourceLbl').textContent = 'Current outer diameter:';
+    $('diamMeasured').textContent = '—';
+    $('applyDiamBtn').disabled = true;
+  }
+
+  // Overall size placeholder
+  const curMax = maxExtent();
+  $('overallTarget').placeholder = curMax > 0 ? toUnitVal(curMax).toFixed(S.units === 'in' ? 2 : 1) : 'e.g. 10.0';
+
+  // 2-Point readout
+  if (S.scalePick && S.scalePick.pts.length === 2) {
+    const [a, b] = S.scalePick.pts;
+    const dMm = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    $('twoPtMeasuredRow').hidden = false;
+    $('twoPtMeasured').textContent = `${fmtLen(dMm)} (${dMm.toFixed(1)} mm)`;
+    $('apply2ptBtn').disabled = S.busy || dMm <= 0;
+  } else {
+    $('twoPtMeasuredRow').hidden = true;
+    $('apply2ptBtn').disabled = true;
+  }
+}
+
+function setScaleMode(m) {
+  S.scaleMode = m;
+  document.querySelectorAll('[data-scale-mode]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.scaleMode === m);
+  });
+  $('scalePane2pt').hidden = m !== '2pt';
+  $('scalePaneDiam').hidden = m !== 'diam';
+  $('scalePaneBox').hidden = m !== 'box';
+  if (m !== '2pt' && S.scalePick && S.scalePick.active) cancel2ptPick();
+  updateScalePanel();
+}
+
+function start2ptPick() {
+  clearError('scale2ptErr');
+  if (S.picking) setPicking(false);
+  S.scalePick = { active: true, pts: [], hover: null, snapped: false };
+  $('pick2ptBtn').classList.add('active');
+  $('pick2ptBtn').textContent = 'Picking…';
+  $('cancel2ptBtn').hidden = false;
+  $('svg').classList.add('scaling-pick');
+  $('status').textContent = 'Click point 1 on your drawing (snaps near vertices)…';
+  updateScalePanel();
+  render();
+}
+
+function cancel2ptPick() {
+  S.scalePick = null;
+  $('pick2ptBtn').classList.remove('active');
+  $('pick2ptBtn').textContent = 'Pick 2 points';
+  $('cancel2ptBtn').hidden = true;
+  $('svg').classList.remove('scaling-pick');
+  updateScalePanel();
+  render();
+}
+
+function snapModelPoint(lx, ly) {
+  const m = toModel(lx, ly);
+  const tolMm = 12 / S.view.k;
+  let best = { d: tolMm, pt: m, snapped: false };
+  for (const p of S.paths) {
+    if (!visible(p)) continue;
+    for (const q of p.points) {
+      const d = Math.hypot(q[0] - m[0], q[1] - m[1]);
+      if (d < best.d) best = { d, pt: [q[0], q[1]], snapped: true };
+    }
+  }
+  return best;
+}
+
+function apply2ptScale() {
+  clearError('scale2ptErr');
+  if (!S.scalePick || S.scalePick.pts.length !== 2) {
+    showError('scale2ptErr', 'Pick two points on the drawing first.');
+    return;
+  }
+  const val = parseFloat($('twoPtTarget').value);
+  if (!(val > 0)) {
+    showError('scale2ptErr', 'Enter a positive distance.');
+    return;
+  }
+  const [a, b] = S.scalePick.pts;
+  const currentMm = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const targetMm = fromUnitVal(val);
+  if (!(currentMm > 0)) return;
+  const k = targetMm / currentMm;
+  S.scalePick = null;
+  $('pick2ptBtn').classList.remove('active');
+  $('pick2ptBtn').textContent = 'Pick 2 points';
+  $('cancel2ptBtn').hidden = true;
+  $('svg').classList.remove('scaling-pick');
+  $('twoPtTarget').value = '';
+  scaleByFactor(k, `Scaled distance to ${fmtLen(targetMm)}`);
+}
+
+function applyDiamScale() {
+  clearError('scaleDiamErr');
+  const cand = getDiameterCandidate();
+  if (!cand || !(cand.diam > 0)) {
+    showError('scaleDiamErr', 'No shape found to measure.');
+    return;
+  }
+  const val = parseFloat($('diamTarget').value);
+  if (!(val > 0)) {
+    showError('scaleDiamErr', 'Enter a positive outer diameter.');
+    return;
+  }
+  const targetMm = fromUnitVal(val);
+  $('diamTarget').value = '';
+  scaleByFactor(targetMm / cand.diam, `Scaled outer diameter to ${fmtLen(targetMm)}`);
+}
+
+function applyBoxScale() {
+  clearError('scaleBoxErr');
+  const current = maxExtent();
+  if (!(current > 0)) {
+    showError('scaleBoxErr', 'No geometry to scale.');
+    return;
+  }
+  const val = parseFloat($('overallTarget').value);
+  if (!(val > 0)) {
+    showError('scaleBoxErr', 'Enter a positive size.');
+    return;
+  }
+  const targetMm = fromUnitVal(val);
+  $('overallTarget').value = '';
+  scaleByFactor(targetMm / current, `Scaled largest dimension to ${fmtLen(targetMm)}`);
+}
+
 const pointCount = (paths) =>
   paths.reduce((n, p) => n + (p.kind === 'circle' ? 1 : p.points.length), 0);
 
@@ -148,18 +376,21 @@ async function upload(file) {
   const data = await res.json();
   S.id = data.id;
   S.imageUrl = `/api/scan/${data.id}`;
-  S.scan = null;                 // a new upload is anonymous work until saved
+  S.scan = null;
   document.dispatchEvent(new Event('scan-changed'));
-  S.inks = []; S.hiddenLayers.clear(); S.pixels = null; S.report = null;
+  S.inks = []; S.hiddenLayers.clear(); S.pixels = null; S.report = null; S.scalePick = null;
   $('source').value = data.suggested_source || 'scan';
   $('fit_mm').value = '';
   syncLabels();
   renderInks();
   $('fileName').textContent = data.name;
   if (data.pdf_pages > 1) toast(`Using page 1 of ${data.pdf_pages} — save the page you want as its own PDF to use another`);
-  // The export is named after the file unless the user changes it.
-  $('expName').value = (data.name || 'profile').replace(/\.[^.]+$/, '')
+  const stem = (data.name || 'profile').replace(/\.[^.]+$/, '')
     .replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'profile';
+  $('expName').value = stem;
+  if ($('stName')) $('stName').value = `${stem}-stencil`;
+  if ($('sgName')) $('sgName').value = `${stem}-sign`;
+  switchTab('prepare');
   showView('editor');
   return data;
 }
@@ -181,8 +412,6 @@ function readSettings() {
   return s;
 }
 
-/* The inverse of readSettings: put a saved version's settings back into the
- * Detection controls, so Re-detect continues from where that version was. */
 function applySettings(st) {
   for (const key of SETTINGS) if (st[key] !== undefined && st[key] !== null) $(key).value = st[key];
   for (const key of PHOTO_SETTINGS) if (st[key] !== undefined && st[key] !== null) $(key).value = st[key];
@@ -195,10 +424,7 @@ function applySettings(st) {
   renderInks();
 }
 
-/* ---------- busy ----------
- * While a detection (or a version load) is in flight, editing is paused:
- * its result replaces the paths, so any edit made meanwhile would be
- * silently thrown away — or, worse, saved over by the result. */
+/* ---------- busy ---------- */
 
 let busySeq = 0;
 
@@ -207,7 +433,9 @@ function setBusy(on, label = 'Detecting…') {
   $('busy').hidden = !on;
   $('busyText').textContent = label;
   $('editor').classList.toggle('busy-lock', on);
-  for (const id of ['reconvert', 'pickInk', 'fit_mm', 'delSelected']) $(id).disabled = on;
+  for (const id of ['reconvert', 'pickInk', 'signPickInk', 'fit_mm', 'delSelected']) {
+    if ($(id)) $(id).disabled = on;
+  }
   if (on && S.picking) setPicking(false);
   $('undo').disabled = on || !S.undo.length;
   $('redo').disabled = on || !S.redo.length;
@@ -215,22 +443,17 @@ function setBusy(on, label = 'Detecting…') {
   if (typeof setSaveState === 'function') setSaveState();
 }
 
-/* mode 'new': a fresh upload — clean slate. mode 'redetect': same image,
- * new settings — the paths being replaced go onto the undo stack, so a
- * re-detect that made things worse is one Ctrl+Z away. */
 async function detect(mode = 'new') {
   const seq = ++busySeq;
   $('status').textContent = 'Detecting…';
   setBusy(true, 'Detecting…');
   clearError('detectErr');
   try {
-    // A saved scan re-detects on its stored image (logged in); anonymous work
-    // on the upload. Both return the same shape.
     const data = S.scan
       ? await api(`/api/scans/${S.scan.id}/convert`,
         { method: 'POST', auth: true, json: { settings: readSettings() } })
       : await api(`/api/convert/${S.id}`, { method: 'POST', json: readSettings() });
-    if (seq !== busySeq) return;            // a newer detection superseded this one
+    if (seq !== busySeq) return;
 
     if (mode === 'redetect' && S.paths.length) {
       pushUndo();
@@ -245,7 +468,6 @@ async function detect(mode = 'new') {
     S.rejects = data.rejects;
     S.report = data.report;
     S.sel.clear(); S.selVert = null;
-    // A re-detect on a saved scan is an unsaved change; a fresh upload isn't.
     S.dirty = mode === 'redetect' && !!S.scan;
     $('editWarn').hidden = true;
     document.dispatchEvent(new Event('edited'));
@@ -282,32 +504,39 @@ function layers() {
   return [...seen.values()];
 }
 
-function renderLayers() {
-  const ls = layers();
-  $('expLayerRow').hidden = ls.length > 1;   // naming applies to single-layer exports
-  $('layersSection').hidden = ls.length < 2;
-  const list = $('layerList');
-  list.innerHTML = '';
+function renderLayerListInto(listEl, ls) {
+  if (!listEl) return;
+  listEl.innerHTML = '';
   for (const l of ls) {
     const row = document.createElement('label');
     row.className = 'layer-row';
     row.innerHTML = `<input type="checkbox" ${S.hiddenLayers.has(l.name) ? '' : 'checked'}>
-      <span class="swatch" style="background:${l.color || '#2fbf71'}"></span>
-      <span>${l.name}</span><span class="count">${l.n}</span>`;
+      <span class="swatch" style="background:${l.color || '#4cc38a'}"></span>
+      <span>${escapeHtml(l.name)}</span><span class="count">${l.n}</span>`;
     row.querySelector('input').addEventListener('change', (e) => {
       if (e.target.checked) S.hiddenLayers.delete(l.name);
       else S.hiddenLayers.add(l.name);
       S.sel.clear(); S.selVert = null;
       render();
     });
-    list.appendChild(row);
+    listEl.appendChild(row);
   }
+}
+
+function renderLayers() {
+  const ls = layers();
+  $('expLayerRow').hidden = ls.length > 1;
+  $('cadLayersCard').hidden = ls.length < 2;
+  renderLayerListInto($('layerList'), ls);
+  renderLayerListInto($('signLayerList'), ls);
+  const photo = $('source').value === 'photo';
+  $('signPhotoInks').hidden = !photo;
 }
 
 /* ---------- eyedropper ---------- */
 
-function renderInks() {
-  const box = $('inkChips');
+function renderInkChipsInto(box, allowHint) {
+  if (!box) return;
   box.innerHTML = '';
   const auto = !S.inks.length;
   const shown = auto ? ((S.report && S.report.palette && S.report.palette.inks) || []) : S.inks;
@@ -326,7 +555,12 @@ function renderInks() {
     box.appendChild(chip);
   }
   if (auto && !shown.length) box.innerHTML = '<span class="muted">auto</span>';
-  $('inkHint').hidden = !auto;
+  if (allowHint) $('inkHint').hidden = !auto;
+}
+
+function renderInks() {
+  renderInkChipsInto($('inkChips'), true);
+  renderInkChipsInto($('signInkChips'), false);
 }
 
 function loadPixels() {
@@ -350,14 +584,12 @@ async function pickAt(lx, ly) {
   const px = await loadPixels();
   const x = Math.round(lx / S.page.width_mm * px.w);
   const y = Math.round(ly / S.page.height_mm * px.h);
-  // Median of a small patch, so one noisy pixel doesn't become the ink.
   const r = 2;
   const d = px.ctx.getImageData(Math.max(0, x - r), Math.max(0, y - r), 2 * r + 1, 2 * r + 1).data;
   const ch = [[], [], []];
   for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) ch[k].push(d[i + k]);
   const med = ch.map((v) => v.sort((a, b) => a - b)[v.length >> 1]);
   const hex = '#' + med.map((v) => v.toString(16).padStart(2, '0')).join('');
-  // The first pick adds to what auto found rather than replacing it.
   if (!S.inks.length && S.report && S.report.palette) S.inks = [...S.report.palette.inks];
   if (!S.inks.includes(hex)) S.inks.push(hex);
   setPicking(false);
@@ -370,6 +602,7 @@ function setPicking(on) {
   if (on && !S.picking) statusBeforePick = $('status').textContent;
   S.picking = on;
   $('pickInk').classList.toggle('active', on);
+  if ($('signPickInk')) $('signPickInk').classList.toggle('active', on);
   $('svg').classList.toggle('picking', on);
   $('status').textContent = on ? 'Click an ink colour on the image…' : statusBeforePick;
 }
@@ -405,6 +638,7 @@ function pathLength(p) {
 function extents() {
   let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
   for (const p of S.paths) {
+    if (!visible(p)) continue;
     for (const q of p.points) {
       lo = [Math.min(lo[0], q[0]), Math.min(lo[1], q[1])];
       hi = [Math.max(hi[0], q[0]), Math.max(hi[1], q[1])];
@@ -413,8 +647,6 @@ function extents() {
   return Number.isFinite(lo[0]) ? { lo, hi } : null;
 }
 
-/* pageH: the page height the points were measured on. A compared version
- * may have been scaled differently, so it flips Y on its own page. */
 function dParam(p, pageH = null) {
   const h = pageH ?? S.page.height_mm;
   const pts = p.points.map(([x, y]) => [x, h - y]);
@@ -435,6 +667,37 @@ function el(name, attrs, cls) {
   return node;
 }
 
+function renderScaleOverlay(g, k) {
+  if (!S.scalePick) return;
+  const pts = S.scalePick.pts;
+  const end = pts.length === 2 ? pts[1] : (S.scalePick.active ? S.scalePick.hover : null);
+  if (pts.length >= 1 && end) {
+    const [ax, ay] = toLocal(pts[0]);
+    const [bx, by] = toLocal(end);
+    g.appendChild(el('line', {
+      x1: ax, y1: ay, x2: bx, y2: by,
+      'stroke-width': 2 / k, 'stroke-dasharray': `${5 / k} ${3 / k}`,
+    }, 'measure-line'));
+    const dMm = Math.hypot(end[0] - pts[0][0], end[1] - pts[0][1]);
+    if (dMm > 0) {
+      const lbl = el('text', {
+        x: (ax + bx) / 2, y: (ay + by) / 2 - 6 / k,
+        'text-anchor': 'middle', 'font-size': 13 / k, 'stroke-width': 3 / k,
+      }, 'measure-lbl');
+      lbl.textContent = fmtLen(dMm);
+      g.appendChild(lbl);
+    }
+  }
+  for (const p of pts) {
+    const [lx, ly] = toLocal(p);
+    g.appendChild(el('circle', { cx: lx, cy: ly, r: 4.5 / k, 'stroke-width': 1.5 / k }, 'measure-pin'));
+  }
+  if (S.scalePick.active && S.scalePick.hover && S.scalePick.snapped) {
+    const [lx, ly] = toLocal(S.scalePick.hover);
+    g.appendChild(el('circle', { cx: lx, cy: ly, r: 7 / k, 'stroke-width': 1.5 / k }, 'snap-ring'));
+  }
+}
+
 function render() {
   const svg = $('svg');
   svg.innerHTML = '';
@@ -444,7 +707,6 @@ function render() {
   const g = el('g', { id: 'gRoot', transform: `translate(${tx},${ty}) scale(${k})` });
   svg.appendChild(g);
 
-  // Scan underlay.
   if ($('showScan').checked) {
     g.appendChild(el('image', {
       href: S.imageUrl, x: 0, y: 0,
@@ -453,7 +715,6 @@ function render() {
     }));
   }
 
-  // Breaks the converter joined: always shown, since it added ink there.
   for (const r of S.rejects) {
     if (r.reason !== 'mended') continue;
     g.appendChild(el('circle', {
@@ -462,7 +723,6 @@ function render() {
     }, 'mend'));
   }
 
-  // What the filters threw away.
   if ($('showRejects').checked) {
     for (const r of S.rejects) {
       if (r.reason === 'mended') continue;
@@ -474,8 +734,6 @@ function render() {
     }
   }
 
-  // Compare: the other version as a ghost. Flipped, it's drawn on top in
-  // full colour and the current geometry becomes the ghost.
   const cmp = S.compare;
   const drawCompare = (front) => {
     const layer = el('g', { opacity: cmp.opacity }, 'compare-layer');
@@ -491,7 +749,6 @@ function render() {
   };
   if (cmp && !cmp.flip) drawCompare(false);
 
-  // Geometry: a fat invisible hit line under a thin visible one.
   S.paths.forEach((p, i) => {
     if (!visible(p)) return;
     const d = dParam(p);
@@ -509,7 +766,6 @@ function render() {
   if (typeof renderStencilOverlay === 'function') renderStencilOverlay(g, k);
   if (typeof renderSignOverlay === 'function') renderSignOverlay(g, k);
 
-  // Vertices of the selection only — all of them at once is unreadable.
   if ($('showVerts').checked) {
     for (const i of S.sel) {
       const p = S.paths[i];
@@ -527,12 +783,16 @@ function render() {
     }
   }
 
+  renderScaleOverlay(g, k);
   renderStats();
   renderLayers();
   renderPathList();
-  // The status bar follows the geometry (it used to keep the last detection's
-  // counts after edits). Messages like "Detecting…" own it while busy/picking.
-  if (!S.busy && !S.picking) {
+  updateScalePanel();
+  if ($('stSelCount')) {
+    const selVis = [...S.sel].filter((i) => S.paths[i] && visible(S.paths[i])).length;
+    $('stSelCount').textContent = `${selVis} ${selVis === 1 ? 'path' : 'paths'}`;
+  }
+  if (!S.busy && !S.picking && !(S.scalePick && S.scalePick.active)) {
     const head = S.scan ? `${S.scan.name} · ${S.scan.current ? `v${S.scan.current}` : 'unsaved'}`
       + `${S.dirty ? ' (edited)' : ''} · ` : '';
     $('status').textContent = `${head}${S.paths.length} paths · ${pointCount(S.paths)} points`;
@@ -544,35 +804,36 @@ function render() {
 }
 
 function renderStats() {
-  const r = S.report;
-  if (!r) return;
   const ext = extents();
-  const size = ext
-    ? `${(ext.hi[0] - ext.lo[0]).toFixed(2)} × ${(ext.hi[1] - ext.lo[1]).toFixed(2)} mm`
-    : '—';
-  const verts = pointCount(S.paths);
+  const wMm = ext ? ext.hi[0] - ext.lo[0] : 0;
+  const hMm = ext ? ext.hi[1] - ext.lo[1] : 0;
+  const sizePrimary = ext ? `${toUnitVal(wMm).toFixed(S.units === 'in' ? 2 : 1)} × ${toUnitVal(hMm).toFixed(S.units === 'in' ? 2 : 1)} ${S.units}` : '—';
+  const sizeAlt = ext && S.units === 'in' ? `${wMm.toFixed(1)} × ${hMm.toFixed(1)} mm`
+    : (ext ? `${(wMm / MM_PER_IN).toFixed(2)} × ${(hMm / MM_PER_IN).toFixed(2)} in` : '');
 
+  if ($('cadSizeSummary')) {
+    $('cadSizeSummary').innerHTML = `<span class="muted">Export size:</span> <strong class="mono">${wMm.toFixed(2)} × ${hMm.toFixed(2)} mm</strong>`;
+  }
+
+  const r = S.report;
+  const verts = pointCount(S.paths);
+  if (!r) {
+    $('stats').innerHTML = `<span class="k">Size</span><span class="v big">${sizePrimary}</span>`;
+    return;
+  }
+  const extra = sizeAlt ? `<span class="k"></span><span class="v muted">${sizeAlt}</span>` : '';
   if (r.source === 'photo') {
     $('stats').innerHTML = `
-      <span class="k">Size</span><span class="v big">${size}</span>
-      <span class="k">Scale</span><span class="v">${r.dpi_source}</span>
-      <span class="k">Paths</span><span class="v">${S.paths.length}</span>
-      <span class="k">Circles</span><span class="v">${S.paths.filter((p) => p.kind === 'circle').length}</span>
-      <span class="k">Points</span><span class="v">${verts}</span>
-      <span class="k">Specks</span><span class="v">${r.dropped_small}</span>
-      <span class="k">Halo slivers</span><span class="v">${r.dropped_halo}</span>
-      <span class="k">Low contrast</span><span class="v">${r.dropped_contrast}</span>`;
+      <span class="k">Size</span><span class="v big">${sizePrimary}</span>${extra}
+      <span class="k">Paths</span><span class="v">${S.paths.length} (${S.paths.filter((p) => p.kind === 'circle').length} circles)</span>
+      <span class="k">Points</span><span class="v">${verts}</span>`;
     return;
   }
   $('stats').innerHTML = `
-    <span class="k">Size</span><span class="v big">${size}</span>
+    <span class="k">Size</span><span class="v big">${sizePrimary}</span>${extra}
     <span class="k">Scan</span><span class="v">${r.dpi} DPI</span>
-    <span class="k">Paths</span><span class="v">${S.paths.length}</span>
-    <span class="k">Points</span><span class="v">${verts}</span>
-    <span class="k">Border artifacts</span><span class="v">${r.dropped_border}</span>
-    <span class="k">Specks</span><span class="v">${r.dropped_small}</span>
-    <span class="k">Breaks mended</span><span class="v">${r.mended || 0}</span>
-    <span class="k">Too short</span><span class="v">${r.dropped_short}</span>`;
+    <span class="k">Paths</span><span class="v">${S.paths.length} · ${verts} pts</span>
+    <span class="k">Mended</span><span class="v">${r.mended || 0}</span>`;
 }
 
 function renderPathList() {
@@ -588,9 +849,9 @@ function renderPathList() {
   if (!rows.length) {
     const photo = S.report && S.report.source === 'photo';
     list.innerHTML = `<div class="empty">${
-      S.paths.length ? 'Every layer is hidden — tick one under Layers.'
+      S.paths.length ? 'Every layer is hidden — tick one under CAD or Sign.'
         : photo ? 'Nothing detected. Pick an ink colour on the image, or raise Colours.'
-          : 'Nothing detected. Try lowering Min length or Border margin.'}</div>`;
+          : 'Nothing detected. Try lowering Min length under Detection Settings.'}</div>`;
   }
   for (const row of rows) {
     const div = document.createElement('div');
@@ -600,7 +861,7 @@ function renderPathList() {
       ${row.p.color ? `<span class="swatch" style="background:${row.p.color}"></span>` : ''}
       <span class="tag">${row.p.kind === 'circle' ? 'circle' : (row.closed ? 'closed' : 'open')}</span>
       <span class="tag">${row.n} pts</span>
-      <span class="len">${row.len.toFixed(1)} mm</span>
+      <span class="len">${fmtLen(row.len)}</span>
       <span class="del" title="Delete">✕</span>`;
     div.onclick = (e) => {
       if (e.target.classList.contains('del')) {
@@ -673,6 +934,26 @@ function setupCanvas() {
       pickAt(lx, ly).catch((err) => showError('detectErr', err.message));
       return;
     }
+    if (S.scalePick && S.scalePick.active) {
+      const [lx, ly] = screenToLocal(e);
+      const snap = snapModelPoint(lx, ly);
+      S.scalePick.pts.push(snap.pt);
+      if (S.scalePick.pts.length === 1) {
+        $('status').textContent = 'Click point 2 on your drawing…';
+      } else if (S.scalePick.pts.length >= 2) {
+        S.scalePick.active = false;
+        S.scalePick.hover = null;
+        $('pick2ptBtn').classList.remove('active');
+        $('pick2ptBtn').textContent = 'Re-pick 2 points';
+        $('cancel2ptBtn').hidden = true;
+        $('svg').classList.remove('scaling-pick');
+        updateScalePanel();
+        $('twoPtTarget').focus();
+      }
+      render();
+      return;
+    }
+
     svg.setPointerCapture(e.pointerId);
     const target = e.target;
 
@@ -680,7 +961,7 @@ function setupCanvas() {
       const pi = +target.dataset.path, vi = +target.dataset.index;
       S.selVert = { path: pi, index: vi };
       snapshot();
-      S.paths[pi].kind = 'poly';   // a hand-moved point means it's no longer a circle
+      S.paths[pi].kind = 'poly';
       mode = 'vert';
       start = { pi, vi };
       render();
@@ -689,9 +970,6 @@ function setupCanvas() {
 
     if (target.classList.contains('geom-hit')) {
       const pi = +target.dataset.path;
-      // Ctrl/Cmd+click (or Alt+click, which some Linux desktops grab for
-      // window dragging) adds a point on the segment; keep the button down
-      // to drag it straight away.
       if (e.ctrlKey || e.metaKey || e.altKey) {
         const vi = insertPoint(pi, screenToLocal(e));
         mode = 'vert';
@@ -722,7 +1000,16 @@ function setupCanvas() {
     if (S.page) {
       const [lx, ly] = screenToLocal(e);
       const m = toModel(lx, ly);
-      $('coords').textContent = `${m[0].toFixed(2)}, ${m[1].toFixed(2)} mm`;
+      $('coords').textContent = S.units === 'in'
+        ? `${(m[0] / MM_PER_IN).toFixed(3)}, ${(m[1] / MM_PER_IN).toFixed(3)} in`
+        : `${m[0].toFixed(2)}, ${m[1].toFixed(2)} mm`;
+      if (S.scalePick && S.scalePick.active) {
+        const snap = snapModelPoint(lx, ly);
+        S.scalePick.hover = snap.pt;
+        S.scalePick.snapped = snap.snapped;
+        render();
+        return;
+      }
     }
     if (!mode) return;
 
@@ -761,8 +1048,6 @@ function selectInBand(x0, y0, x1, y1, additive) {
   if (!additive) S.sel.clear();
   S.paths.forEach((p, i) => {
     if (!visible(p)) return;
-    // A path counts as selected when every point of it is inside the band,
-    // so brushing past a big curve doesn't sweep it up with the dirt.
     const inside = p.points.every(([mx, my]) => {
       const [lx, ly] = toLocal([mx, my]);
       return lx >= lo[0] && lx <= hi[0] && ly >= lo[1] && ly <= hi[1];
@@ -772,9 +1057,6 @@ function selectInBand(x0, y0, x1, y1, additive) {
   S.selVert = null;
 }
 
-/* Adds a point on the segment nearest the click, placed exactly on that
- * segment so the shape is unchanged until the point is moved. Returns its
- * index. */
 function insertPoint(pi, [lx, ly]) {
   const p = S.paths[pi];
   const target = toModel(lx, ly);
@@ -794,7 +1076,7 @@ function insertPoint(pi, [lx, ly]) {
   }
 
   snapshot();
-  p.kind = 'poly';               // an added point means it's no longer a true circle
+  p.kind = 'poly';
   p.points.splice(best.at, 0, best.pt);
   S.sel.clear(); S.sel.add(pi);
   S.selVert = { path: pi, index: best.at };
@@ -833,13 +1115,10 @@ async function exportDxf() {
     showError('exportErr', 'Nothing to export — every path is hidden or deleted.');
     return;
   }
-  // One layer (a pen scan): it takes the name from the Layer box.
   const single = layers().length === 1;
   const send = single ? out.map((p) => ({ ...p, layer: $('expLayer').value.trim() || 'PROFILE' })) : out;
   $('export').disabled = true;
   try {
-    // Stateless: needs only the paths, so it works even if the server has
-    // restarted and lost the upload.
     const res = await fetch('/api/export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -890,22 +1169,54 @@ function syncLabels() {
   $('photoOpts').hidden = !photo;
   $('scanOpts').hidden = photo;
   $('fitHint').textContent = photo
-    ? 'A photo has no real scale: measure the object (e.g. a badge\'s diameter) and enter it.'
+    ? 'Photos have no real scale — measure the object and apply it above.'
     : 'Optional — overrides the scan DPI.';
 }
 
-/* Going Home from the editor. Unsaved hand edits are lost, so ask. */
 async function leaveEditor() {
   if (S.dirty && !(await confirmDialog({
     title: 'Leave this file?', body: 'Your hand edits on this file will be lost.',
     confirmLabel: 'Discard edits', danger: true }))) return false;
-  S.id = null; S.paths = []; S.page = null; S.dirty = false; S.scan = null; S.compare = null;
+  S.id = null; S.paths = []; S.page = null; S.dirty = false; S.scan = null; S.compare = null; S.scalePick = null;
   document.dispatchEvent(new Event('scan-changed'));
   $('file').value = '';
   return true;
 }
 
 function init() {
+  syncThemeIcons();
+  $('themeToggle').addEventListener('click', toggleTheme);
+
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    b.addEventListener('click', () => switchTab(b.dataset.tab));
+  });
+  document.addEventListener('view-changed', (e) => {
+    $('topbarFile').hidden = e.detail !== 'editor';
+  });
+  document.addEventListener('scan-changed', () => {
+    $('versionsTabBtn').hidden = !S.scan;
+  });
+
+  // Units & scaling
+  document.querySelectorAll('[data-unit]').forEach((b) => {
+    b.addEventListener('click', () => {
+      S.units = b.dataset.unit;
+      try { localStorage.setItem('dxfconv.units', S.units); } catch (_) {}
+      render();
+    });
+  });
+  document.querySelectorAll('[data-scale-mode]').forEach((b) => {
+    b.addEventListener('click', () => setScaleMode(b.dataset.scaleMode));
+  });
+  $('pick2ptBtn').addEventListener('click', start2ptPick);
+  $('cancel2ptBtn').addEventListener('click', cancel2ptPick);
+  $('apply2ptBtn').addEventListener('click', apply2ptScale);
+  $('applyDiamBtn').addEventListener('click', applyDiamScale);
+  $('applyBoxBtn').addEventListener('click', applyBoxScale);
+  $('twoPtTarget').addEventListener('keydown', (e) => { if (e.key === 'Enter') apply2ptScale(); });
+  $('diamTarget').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyDiamScale(); });
+  $('overallTarget').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyBoxScale(); });
+
   for (const key in DEFAULTS) {
     if (PHOTO_FLAGS.includes(key)) $(key).checked = DEFAULTS[key];
     else $(key).value = DEFAULTS[key];
@@ -917,6 +1228,7 @@ function init() {
   }
   $('fit_mm').addEventListener('change', applyFit);
   $('pickInk').addEventListener('click', () => setPicking(!S.picking));
+  if ($('signPickInk')) $('signPickInk').addEventListener('click', () => setPicking(!S.picking));
 
   const drop = $('drop');
   const handle = async (file) => {
@@ -955,12 +1267,13 @@ function init() {
   document.addEventListener('keydown', (e) => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
     if (S.busy && (e.key === 'Delete' || e.key === 'Backspace' || e.key.toLowerCase() === 'z')) {
-      e.preventDefault(); return;           // editing is paused while detecting
+      e.preventDefault(); return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault(); deleteSelection();
     } else if (e.key === 'Escape') {
       if (S.picking) setPicking(false);
+      if (S.scalePick && S.scalePick.active) cancel2ptPick();
       S.sel.clear(); S.selVert = null; render();
     } else if ((e.key === 'b' || e.key === 'B') && !e.ctrlKey && !e.metaKey && S.compare
                && currentView === 'editor') {

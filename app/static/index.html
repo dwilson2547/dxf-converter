@@ -1,68 +1,95 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>dxf-converter</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 12 Q8 1 14 9' fill='none' stroke='%232fbf71' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 12 Q8 1 14 9' fill='none' stroke='%234cc38a' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
+<script>
+try {
+  const t = localStorage.getItem('dxfconv.theme');
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+} catch (_) {}
+</script>
 </head>
 <body>
 
 <header class="topbar">
-  <a href="#" id="brand" class="brand" title="Home">Scan &rarr; DXF</a>
+  <a href="#" id="brand" class="brand" title="Home">dxf-converter</a>
+  <div class="topbar-file" id="topbarFile" hidden>
+    <span class="sep">/</span>
+    <span class="file-name" id="fileName"></span>
+    <button id="saveBtn" class="btn primary small" hidden>Save</button>
+  </div>
   <span class="spacer"></span>
+  <button type="button" id="themeToggle" class="icon-btn" title="Toggle light/dark theme" aria-label="Toggle theme">
+    <svg id="themeIconDark" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    <svg id="themeIconLight" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+  </button>
   <div id="account" class="account"></div>
 </header>
 
 <div id="home" class="home">
-<div id="drop" class="drop">
-  <div class="drop-inner">
-    <h1>Scan &rarr; DXF</h1>
-    <p>Drop a scanned tracing (image or PDF) or a photo of a badge here, or
-       <label class="link" for="file">choose a file</label>.</p>
-    <input type="file" id="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.pdf" hidden>
-    <div class="error-strip" id="dropErr" hidden></div>
-    <p class="hint">Scan at 300 DPI or better. Scale is read from the image, so the
-       part lands in CAD at its real size. Colour photos switch to photo mode:
-       one layer per ink colour, scaled by a size you measure.</p>
-    <p class="hint muted" id="version"></p>
-  </div>
-</div>
+  <div class="home-inner">
+    <div id="drop" class="drop">
+      <div class="drop-inner">
+        <h1>Turn a scan or photo into a scaled pattern</h1>
+        <p class="lead">Drop an image or PDF here, or <label class="link" for="file">choose a file</label>.</p>
+        <input type="file" id="file" accept=".png,.jpg,.jpeg,.tif,.tiff,.bmp,.webp,.pdf" hidden>
+        <div class="error-strip" id="dropErr" hidden></div>
+        <div class="use-cases">
+          <div class="use-case">
+            <strong>Scale &amp; CAD</strong>
+            <span>Set outer diameter or pick two points to scale, then export DXF.</span>
+          </div>
+          <div class="use-case">
+            <strong>Quilt Stencils</strong>
+            <span>Generate 3D-printable sewing templates with needle offset.</span>
+          </div>
+          <div class="use-case">
+            <strong>Colour Signs</strong>
+            <span>Turn photos or drawings into multi-colour 3MF prints.</span>
+          </div>
+        </div>
+        <p class="hint muted" id="version"></p>
+      </div>
+    </div>
 
-<section id="library" class="library" hidden>
-  <div class="library-head">
-    <h2>Your scans <span class="muted" id="libCount"></span></h2>
-    <span class="spacer"></span>
-    <input type="search" id="libSearch" placeholder="Filter by name" aria-label="Filter scans by name">
-    <select id="libSort" aria-label="Sort scans">
-      <option value="updated">Last updated</option>
-      <option value="name">Name</option>
-      <option value="created">Created</option>
-    </select>
+    <section id="library" class="library" hidden>
+      <div class="library-head">
+        <h2 class="section-label">Your scans <span class="muted" id="libCount"></span></h2>
+        <span class="spacer"></span>
+        <input type="search" id="libSearch" placeholder="Filter by name" aria-label="Filter scans by name">
+        <select id="libSort" aria-label="Sort scans">
+          <option value="updated">Last updated</option>
+          <option value="name">Name</option>
+          <option value="created">Created</option>
+        </select>
+      </div>
+      <div class="error-strip" id="libraryErr" hidden></div>
+      <div class="library-grid" id="libraryGrid"></div>
+      <p class="empty" id="libraryEmpty" hidden></p>
+    </section>
   </div>
-  <div class="error-strip" id="libraryErr" hidden></div>
-  <div class="library-grid" id="libraryGrid"></div>
-  <p class="empty" id="libraryEmpty" hidden></p>
-</section>
 </div>
 
 <main id="editor" hidden>
   <div class="stage">
     <div class="toolbar">
-      <span class="file-name" id="fileName"></span>
-      <button id="saveBtn" class="primary small" hidden>Save</button>
-      <span class="spacer"></span>
       <label class="chk"><input type="checkbox" id="showScan" checked> Scan</label>
       <label class="chk"><input type="checkbox" id="showRejects"> Removed</label>
       <label class="chk"><input type="checkbox" id="showVerts" checked> Points</label>
-      <button id="zoomFit" class="ghost">Fit</button>
-      <button id="undo" class="ghost" title="Ctrl+Z">Undo</button>
-      <button id="redo" class="ghost" title="Ctrl+Shift+Z">Redo</button>
+      <span class="spacer"></span>
+      <button id="zoomFit" class="btn ghost small">Fit view</button>
+      <button id="undo" class="btn ghost small" title="Ctrl+Z">Undo</button>
+      <button id="redo" class="btn ghost small" title="Ctrl+Shift+Z">Redo</button>
     </div>
     <svg id="svg"></svg>
-    <div class="busy" id="busy" hidden><span class="spinner"></span>
-      <span><span id="busyText">Detecting…</span><br><span class="muted">Editing is paused until it finishes.</span></span></div>
+    <div class="busy" id="busy" hidden>
+      <span class="spinner"></span>
+      <span><span id="busyText">Detecting…</span><br><span class="muted">Editing is paused until it finishes.</span></span>
+    </div>
     <div class="statusbar">
       <span id="status">Ready</span>
       <span class="spacer"></span>
@@ -71,208 +98,338 @@
   </div>
 
   <aside class="panel">
-    <section>
-      <h2>Result</h2>
-      <div id="stats" class="stats"></div>
-    </section>
+    <nav class="panel-tabs" role="tablist" aria-label="Workspace tools">
+      <button type="button" class="tab-btn active" data-tab="prepare" role="tab" aria-selected="true">Prepare</button>
+      <button type="button" class="tab-btn" data-tab="cad" role="tab" aria-selected="false">CAD</button>
+      <button type="button" class="tab-btn" data-tab="quilt" role="tab" aria-selected="false">Quilt</button>
+      <button type="button" class="tab-btn" data-tab="sign" role="tab" aria-selected="false">Sign</button>
+      <button type="button" class="tab-btn" data-tab="versions" id="versionsTabBtn" role="tab" aria-selected="false" hidden>Versions</button>
+    </nav>
 
-    <section id="versionsSection" hidden>
-      <h2>Versions</h2>
-      <div id="versionList" class="version-list"></div>
-      <p class="hint" id="compareHint" hidden>Save another version to compare two.</p>
-      <div class="error-strip" id="versionsErr" hidden></div>
-      <div id="compareBox" class="compare-box" hidden></div>
-    </section>
-
-    <section id="layersSection" hidden>
-      <h2>Layers</h2>
-      <p class="hint">Unticked layers are hidden and left out of the DXF.</p>
-      <div id="layerList" class="layer-list"></div>
-    </section>
-
-    <section>
-      <h2>Paths <span class="muted" id="pathCount"></span></h2>
-      <p class="hint">Shortest first &mdash; leftover dirt sorts to the top.
-         Click to select, <kbd>Del</kbd> to remove.</p>
-      <div id="pathList" class="path-list"></div>
-      <button id="delSelected" class="danger" disabled>Delete selected</button>
-    </section>
-
-    <section>
-      <h2>Detection</h2>
-      <label>Source
-        <select id="source">
-          <option value="scan">Scan — pen lines on paper</option>
-          <option value="photo">Photo — printed colours, a layer each</option>
-        </select>
-      </label>
-      <label>Largest dimension (mm)
-        <input type="number" id="fit_mm" placeholder="from DPI" min="0.1" step="0.1"></label>
-      <p class="hint" id="fitHint"></p>
-
-      <div id="photoOpts">
-        <label>Colours <span class="val" id="colorsVal"></span>
-          <input type="range" id="colors" min="2" max="8" step="1"></label>
-        <div class="inks">
-          <span class="k">Inks</span>
-          <span id="inkChips" class="chips"></span>
-          <button id="pickInk" class="ghost small" title="Click a colour on the image">Pick</button>
+    <!-- TAB 1: PREPARE (Scale & Clean) -->
+    <div class="tab-pane active" id="tab-prepare">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="section-label">Current Size</h2>
+          <div class="seg" role="group" aria-label="Display units">
+            <button type="button" class="seg-btn active" data-unit="in" id="unitIn">in</button>
+            <button type="button" class="seg-btn" data-unit="mm" id="unitMm">mm</button>
+          </div>
         </div>
-        <p class="hint" id="inkHint">Auto: every colour smaller than a third of the object.
-           Pick colours when a thin detail is lumped in with a big area.</p>
-        <label class="chk"><input type="checkbox" id="circles"> True circles</label>
-        <label class="chk"><input type="checkbox" id="square"> Square up lettering</label>
+        <div id="stats" class="stats"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="section-label">Scale to Real Size</h2>
+        <p class="hint">Set the real-world size so your DXF, stencil, or sign comes out exact.</p>
+        <div class="seg full" role="group" aria-label="Scaling method">
+          <button type="button" class="seg-btn active" data-scale-mode="2pt" id="scaleMode2pt">2 Points</button>
+          <button type="button" class="seg-btn" data-scale-mode="diam" id="scaleModeDiam">Outer Diameter</button>
+          <button type="button" class="seg-btn" data-scale-mode="box" id="scaleModeBox">Overall Size</button>
+        </div>
+
+        <!-- 2-Point Scale -->
+        <div id="scalePane2pt" class="scale-pane">
+          <p class="hint" id="twoPtHint">Click <strong>Pick 2 points</strong>, then click two spots on the drawing whose real distance you know.</p>
+          <div class="btn-row">
+            <button type="button" id="pick2ptBtn" class="btn">Pick 2 points</button>
+            <button type="button" id="cancel2ptBtn" class="btn ghost" hidden>Cancel</button>
+          </div>
+          <div id="twoPtMeasuredRow" class="measured-box" hidden>
+            <span class="muted">Measured on screen:</span>
+            <strong id="twoPtMeasured" class="mono"></strong>
+          </div>
+          <label>Real distance (<span class="unit-lbl">in</span>)
+            <div class="input-action">
+              <input type="number" id="twoPtTarget" placeholder="e.g. 6.0" min="0.001" step="any">
+              <button type="button" id="apply2ptBtn" class="btn primary" disabled>Apply</button>
+            </div>
+          </label>
+          <div class="error-strip" id="scale2ptErr" hidden></div>
+        </div>
+
+        <!-- Outer Diameter Scale -->
+        <div id="scalePaneDiam" class="scale-pane" hidden>
+          <p class="hint" id="diamHint">Click a circular shape on the drawing (or we'll use the largest closed shape).</p>
+          <div id="diamMeasuredRow" class="measured-box">
+            <span class="muted" id="diamSourceLbl">Current outer diameter:</span>
+            <strong id="diamMeasured" class="mono">—</strong>
+          </div>
+          <label>Target outer diameter (<span class="unit-lbl">in</span>)
+            <div class="input-action">
+              <input type="number" id="diamTarget" placeholder="e.g. 8.5" min="0.001" step="any">
+              <button type="button" id="applyDiamBtn" class="btn primary">Apply</button>
+            </div>
+          </label>
+          <div class="error-strip" id="scaleDiamErr" hidden></div>
+        </div>
+
+        <!-- Overall Size Scale -->
+        <div id="scalePaneBox" class="scale-pane" hidden>
+          <label>Largest dimension (<span class="unit-lbl">in</span>)
+            <div class="input-action">
+              <input type="number" id="overallTarget" placeholder="e.g. 10.0" min="0.001" step="any">
+              <button type="button" id="applyBoxBtn" class="btn primary">Apply</button>
+            </div>
+          </label>
+          <input type="number" id="fit_mm" hidden>
+          <p class="hint" id="fitHint"></p>
+          <div class="error-strip" id="scaleBoxErr" hidden></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2 class="section-label">Clean Up <span class="muted" id="pathCount"></span></h2>
+          <button id="delSelected" class="btn danger small" disabled>Delete selected</button>
+        </div>
+        <p class="hint">Click any stray speck or line on the drawing and press <kbd>Del</kbd>, or <kbd>Shift</kbd>+drag a box around dirt.</p>
         <details>
-          <summary>Advanced</summary>
-          <label>Working resolution
-            <select id="upsample">
-              <option value="0">Auto (~3000 px long side)</option>
-              <option value="1">1× — as photographed</option>
-              <option value="2">2×</option>
-              <option value="3">3×</option>
-              <option value="4">4× — small photos, slowest</option>
-            </select></label>
+          <summary>Show path list (shortest first)</summary>
+          <div id="pathList" class="path-list"></div>
         </details>
       </div>
 
-      <div id="scanOpts">
-      <label>Mode
-        <select id="mode">
-          <option value="outline">Outline — both stroke edges</option>
-          <option value="centerline">Centreline — one curve per stroke</option>
-        </select>
-      </label>
-      <p class="hint" id="modeHint"></p>
+      <div class="card">
+        <details id="detectionDetails">
+          <summary class="section-label">Detection Settings</summary>
+          <div class="details-body">
+            <label>Source
+              <select id="source">
+                <option value="scan">Scan — pen lines on paper</option>
+                <option value="photo">Photo — printed colours, a layer each</option>
+              </select>
+            </label>
 
-      <label>Min length <span class="val" id="minLengthVal"></span>
-        <input type="range" id="min_length_mm" min="0" max="30" step="0.5"></label>
-      <label>Border margin <span class="val" id="borderVal"></span>
-        <input type="range" id="border_margin_mm" min="0" max="20" step="0.5"></label>
-      <label>Simplify <span class="val" id="simplifyVal"></span>
-        <input type="range" id="simplify_mm" min="0" max="0.5" step="0.01"></label>
-      <label>Smooth <span class="val" id="smoothVal"></span>
-        <input type="range" id="smooth_mm" min="0" max="3" step="0.1"></label>
+            <div id="photoOpts">
+              <label>Colours <span class="val" id="colorsVal"></span>
+                <input type="range" id="colors" min="2" max="8" step="1"></label>
+              <div class="inks">
+                <span class="k">Inks</span>
+                <span id="inkChips" class="chips"></span>
+                <button id="pickInk" class="btn ghost small" title="Click a colour on the image">Pick</button>
+              </div>
+              <p class="hint" id="inkHint">Auto: every colour smaller than a third of the object. Pick colours when a thin detail is lumped in with a big area.</p>
+              <label class="chk"><input type="checkbox" id="circles"> True circles</label>
+              <label class="chk"><input type="checkbox" id="square"> Square up lettering</label>
+              <details>
+                <summary>Advanced photo</summary>
+                <label>Working resolution
+                  <select id="upsample">
+                    <option value="0">Auto (~3000 px long side)</option>
+                    <option value="1">1× — as photographed</option>
+                    <option value="2">2×</option>
+                    <option value="3">3×</option>
+                    <option value="4">4× — small photos, slowest</option>
+                  </select></label>
+              </details>
+            </div>
 
-      <details>
-        <summary>Advanced</summary>
-        <label>Threshold
-          <select id="threshold">
-            <option value="otsu">Otsu (default)</option>
-            <option value="adaptive">Adaptive — uneven lighting</option>
-            <option value="fixed">Fixed</option>
+            <div id="scanOpts">
+              <label>Mode
+                <select id="mode">
+                  <option value="outline">Outline — both stroke edges</option>
+                  <option value="centerline">Centreline — one curve per stroke</option>
+                </select>
+              </label>
+              <p class="hint" id="modeHint"></p>
+              <label>Min length <span class="val" id="minLengthVal"></span>
+                <input type="range" id="min_length_mm" min="0" max="30" step="0.5"></label>
+              <label>Border margin <span class="val" id="borderVal"></span>
+                <input type="range" id="border_margin_mm" min="0" max="20" step="0.5"></label>
+              <label>Simplify <span class="val" id="simplifyVal"></span>
+                <input type="range" id="simplify_mm" min="0" max="0.5" step="0.01"></label>
+              <label>Smooth <span class="val" id="smoothVal"></span>
+                <input type="range" id="smooth_mm" min="0" max="3" step="0.1"></label>
+
+              <details>
+                <summary>Advanced scan</summary>
+                <label>Threshold
+                  <select id="threshold">
+                    <option value="otsu">Otsu (default)</option>
+                    <option value="adaptive">Adaptive — uneven lighting</option>
+                    <option value="fixed">Fixed</option>
+                  </select></label>
+                <label id="thresholdValueRow">Fixed threshold <span class="val" id="thresholdValueVal"></span>
+                  <input type="range" id="threshold_value" min="1" max="254" step="1"></label>
+                <label>Flatten <span class="val" id="flattenVal"></span>
+                  <input type="range" id="flatten_mm" min="0" max="10" step="0.5"></label>
+                <label>Close gaps <span class="val" id="gapsVal"></span>
+                  <input type="range" id="close_gaps_mm" min="0" max="1" step="0.05"></label>
+                <label title="Joins a faded break in a line, only where that closes the line round a shape.">Mend breaks <span class="val" id="mendVal"></span>
+                  <input type="range" id="mend_breaks_mm" min="0" max="2" step="0.1"></label>
+                <label>Min area <span class="val" id="areaVal"></span>
+                  <input type="range" id="min_area_mm2" min="0" max="5" step="0.05"></label>
+                <label>Prune spurs <span class="val" id="spurVal"></span>
+                  <input type="range" id="prune_spur_mm" min="0" max="5" step="0.1"></label>
+                <label>DPI override
+                  <input type="number" id="dpi" placeholder="from image" min="50" max="2400"></label>
+              </details>
+            </div>
+
+            <button id="reconvert" class="btn">Re-detect</button>
+            <div class="error-strip" id="detectErr" hidden></div>
+            <p class="hint warn" id="editWarn" hidden>You have hand edits: Re-detect asks first, and Undo brings them back.</p>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <!-- TAB 2: CAD (DXF) -->
+    <div class="tab-pane" id="tab-cad" hidden>
+      <div class="card">
+        <h2 class="section-label">Export to CAD (DXF)</h2>
+        <p class="hint">Exports the scaled geometry in millimetres so it lands in Onshape or Fusion at its exact size.</p>
+        <div id="cadSizeSummary" class="measured-box"></div>
+        <label>Filename
+          <input type="text" id="expName" value="profile"></label>
+        <button id="export" class="btn primary">Download DXF</button>
+        <div class="error-strip" id="exportErr" hidden></div>
+      </div>
+
+      <div class="card" id="cadLayersCard" hidden>
+        <h2 class="section-label">Layers</h2>
+        <p class="hint">Unticked layers are hidden and left out of the DXF.</p>
+        <div id="layerList" class="layer-list"></div>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary class="section-label">CAD Options</summary>
+          <div class="details-body">
+            <label>Origin
+              <select id="expOrigin">
+                <option value="bbox">Bounding box at (0,0)</option>
+                <option value="page">Keep position on page</option>
+              </select></label>
+            <label>Entity
+              <select id="expEntity">
+                <option value="lwpolyline">Polyline</option>
+                <option value="spline">Spline</option>
+              </select></label>
+            <label id="expLayerRow">Layer name
+              <input type="text" id="expLayer" value="PROFILE"></label>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <details>
+          <summary class="section-label">Keyboard &amp; Mouse Shortcuts</summary>
+          <dl class="keys">
+            <dt><kbd>Click</kbd></dt><dd>select path</dd>
+            <dt><kbd>Shift</kbd>+drag</dt><dd>box-select paths</dd>
+            <dt><kbd>Del</kbd></dt><dd>delete selection</dd>
+            <dt><kbd>Ctrl</kbd>+click</dt><dd>add point on line (hold to drag)</dd>
+            <dt>Drag point</dt><dd>move vertex</dd>
+            <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd>undo</dd>
+            <dt>Wheel</dt><dd>zoom &middot; drag to pan</dd>
+          </dl>
+        </details>
+      </div>
+    </div>
+
+    <!-- TAB 3: QUILT STENCIL -->
+    <div class="tab-pane" id="tab-quilt" hidden>
+      <div id="stencilPanel" class="card">
+        <h2 class="section-label">1. Select Shapes</h2>
+        <p class="hint">Click shapes on the drawing, or select all closed shapes at once.</p>
+        <div class="btn-row">
+          <button type="button" id="stSelectAll" class="btn small">Select all closed</button>
+          <button type="button" id="stClearSel" class="btn ghost small">Clear</button>
+        </div>
+        <div class="measured-box"><span class="muted">Selected:</span> <strong id="stSelCount">0 paths</strong></div>
+      </div>
+
+      <div class="card">
+        <h2 class="section-label">2. Foot &amp; Stencil Size</h2>
+        <p class="hint">The sewing foot rides the stencil edge; set offset to 0 to trace and sew by hand.</p>
+        <label>Units
+          <select id="stUnits">
+            <option value="in">inches</option>
+            <option value="mm">millimetres</option>
           </select></label>
-        <label id="thresholdValueRow">Fixed threshold <span class="val" id="thresholdValueVal"></span>
-          <input type="range" id="threshold_value" min="1" max="254" step="1"></label>
-        <label>Flatten <span class="val" id="flattenVal"></span>
-          <input type="range" id="flatten_mm" min="0" max="10" step="0.5"></label>
-        <label>Close gaps <span class="val" id="gapsVal"></span>
-          <input type="range" id="close_gaps_mm" min="0" max="1" step="0.05"></label>
-        <label title="Joins a faded break in a line, only where that closes the line round a shape. Joins are circled.">Mend breaks <span class="val" id="mendVal"></span>
-          <input type="range" id="mend_breaks_mm" min="0" max="2" step="0.1"></label>
-        <label>Min area <span class="val" id="areaVal"></span>
-          <input type="range" id="min_area_mm2" min="0" max="5" step="0.05"></label>
-        <label>Prune spurs <span class="val" id="spurVal"></span>
-          <input type="range" id="prune_spur_mm" min="0" max="5" step="0.1"></label>
-        <label>DPI override
-          <input type="number" id="dpi" placeholder="from image" min="50" max="2400"></label>
-      </details>
+        <label>Needle offset <span class="muted">(needle to foot edge)</span>
+          <input type="number" id="stOffset" min="0" step="any"></label>
+        <label>Stencil type
+          <select id="stKind">
+            <option value="both">Both — compare them</option>
+            <option value="inside">Inside — foot rides inside a window</option>
+            <option value="outside">Outside — foot rides around shape</option>
+          </select></label>
+        <label>Thickness
+          <input type="number" id="stThick" min="0" step="any"></label>
+        <label id="stBorderRow">Plate border <span class="muted">(around inside window)</span>
+          <input type="number" id="stBorder" min="0" step="any"></label>
+        <button id="stPreview" class="btn">Preview Stencil</button>
+        <div class="error-strip" id="stencilErr" hidden></div>
       </div>
 
-      <button id="reconvert">Re-detect</button>
-      <div class="error-strip" id="detectErr" hidden></div>
-      <p class="hint warn" id="editWarn" hidden>You have hand edits: Re-detect asks first, and Undo brings them back.</p>
-    </section>
-
-    <section id="stencilPanel">
-      <h2>Quilt stencil</h2>
-      <p class="hint">Select the shapes to sew (click a line, or <kbd>Shift</kbd>+drag a box
-         round a shape), then <em>Preview</em>. The foot rides the stencil's edge and the
-         needle sews the offset away from it. An offset of 0 gives the shape itself, to trace
-         onto the fabric and sew by hand.</p>
-      <label>Units
-        <select id="stUnits">
-          <option value="in">inches</option>
-          <option value="mm">millimetres</option>
-        </select></label>
-      <label>Needle offset <span class="muted">(needle to edge of foot)</span>
-        <input type="number" id="stOffset" min="0" step="any"></label>
-      <label>Stencil
-        <select id="stKind">
-          <option value="both">Both — compare them</option>
-          <option value="inside">Inside — foot rides inside a window</option>
-          <option value="outside">Outside — foot rides around the shape</option>
-        </select></label>
-      <label>Thickness
-        <input type="number" id="stThick" min="0" step="any"></label>
-      <label id="stBorderRow">Plate border <span class="muted">(round an inside window)</span>
-        <input type="number" id="stBorder" min="0" step="any"></label>
-      <button id="stPreview">Preview</button>
-      <div class="error-strip" id="stencilErr" hidden></div>
-      <div id="stResults" class="st-results"></div>
-      <div class="st-downloads">
-        <button id="st3mf" class="primary" disabled>Download 3MF</button>
-        <button id="stDxf" disabled>Download DXF</button>
+      <div class="card">
+        <h2 class="section-label">3. Download</h2>
+        <div id="stResults" class="st-results"></div>
+        <label>Filename
+          <input type="text" id="stName" value="stencil"></label>
+        <div class="st-downloads">
+          <button id="st3mf" class="btn primary" disabled>Download 3MF</button>
+          <button id="stDxf" class="btn" disabled>Download DXF</button>
+        </div>
       </div>
-    </section>
+    </div>
 
-    <section id="signPanel">
-      <h2>Sign in colour</h2>
-      <p class="hint">Prints the visible paths as a flat sign for Bambu Studio, one part per
-         colour. Each layer is a colour; hide a layer under <em>Layers</em> to leave it out.
-         The size is the one under Result.</p>
-      <label>Style
-        <select id="sgStyle">
-          <option value="flush">Flush — colours inlaid, flat face</option>
-          <option value="raised">Raised — colours stand up from the base</option>
-        </select></label>
-      <label>Backing <span class="muted">(mm, in the base colour; 0: a flat mosaic)</span>
-        <input type="number" id="sgBacking" min="0" step="any"></label>
-      <label>Colour layer <span class="muted">(mm)</span>
-        <input type="number" id="sgLayer" min="0.1" step="any"></label>
-      <label>Merge similar colours <span class="muted">(0 keeps every shade)</span>
-        <input type="number" id="sgMerge" min="0" max="100" step="1"></label>
-      <button id="sgPreview">Preview</button>
-      <div class="error-strip" id="signErr" hidden></div>
-      <div id="sgResults" class="st-results"></div>
-      <div class="st-downloads">
-        <button id="sg3mf" class="primary" disabled>Download 3MF</button>
+    <!-- TAB 4: COLOUR SIGN -->
+    <div class="tab-pane" id="tab-sign" hidden>
+      <div class="card" id="signLayersCard">
+        <h2 class="section-label">1. Layers &amp; Colours</h2>
+        <p class="hint">Untick a layer to leave it out. For photos, pick ink colours directly on the image.</p>
+        <div id="signLayerList" class="layer-list"></div>
+        <div id="signPhotoInks" hidden>
+          <div class="inks">
+            <span class="k">Inks</span>
+            <span id="signInkChips" class="chips"></span>
+            <button id="signPickInk" class="btn ghost small" title="Click a colour on the image">Pick</button>
+          </div>
+        </div>
       </div>
-    </section>
 
-    <section>
-      <h2>Export</h2>
-      <p class="hint">Exports at the size shown under Result. To change it, set
-         <em>Largest dimension</em> under Detection.</p>
-      <label>Origin
-        <select id="expOrigin">
-          <option value="bbox">Bounding box at (0,0)</option>
-          <option value="page">Keep position on page</option>
-        </select></label>
-      <label>Entity
-        <select id="expEntity">
-          <option value="lwpolyline">Polyline</option>
-          <option value="spline">Spline</option>
-        </select></label>
-      <label id="expLayerRow">Layer name
-        <input type="text" id="expLayer" value="PROFILE"></label>
-      <label>Filename
-        <input type="text" id="expName" value="profile"></label>
-      <button id="export" class="primary">Download DXF</button>
-      <div class="error-strip" id="exportErr" hidden></div>
-    </section>
+      <div id="signPanel" class="card">
+        <h2 class="section-label">2. Sign Style</h2>
+        <label>Style
+          <select id="sgStyle">
+            <option value="flush">Flush — colours inlaid, flat face</option>
+            <option value="raised">Raised — colours stand up from base</option>
+          </select></label>
+        <label>Backing <span class="muted">(mm; 0 = flat mosaic)</span>
+          <input type="number" id="sgBacking" min="0" step="any"></label>
+        <label>Colour layer <span class="muted">(mm)</span>
+          <input type="number" id="sgLayer" min="0.1" step="any"></label>
+        <label>Merge similar colours <span class="muted">(0 = keep all)</span>
+          <input type="number" id="sgMerge" min="0" max="100" step="1"></label>
+        <button id="sgPreview" class="btn">Preview Sign</button>
+        <div class="error-strip" id="signErr" hidden></div>
+      </div>
 
-    <section>
-      <h2>Keys</h2>
-      <dl class="keys">
-        <dt><kbd>Click</kbd></dt><dd>select path</dd>
-        <dt><kbd>Shift</kbd>+drag</dt><dd>box-select paths</dd>
-        <dt><kbd>Del</kbd></dt><dd>delete selection</dd>
-        <dt><kbd>Ctrl</kbd>+click</dt><dd>add a point on a line (hold to drag it; <kbd>Alt</kbd>+click too)</dd>
-        <dt>Drag point</dt><dd>move it</dd>
-        <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd>undo</dd>
-        <dt>Wheel</dt><dd>zoom &middot; drag to pan</dd>
-      </dl>
-    </section>
+      <div class="card">
+        <h2 class="section-label">3. Download</h2>
+        <div id="sgResults" class="st-results"></div>
+        <label>Filename
+          <input type="text" id="sgName" value="sign"></label>
+        <div class="st-downloads">
+          <button id="sg3mf" class="btn primary" disabled>Download 3MF</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: VERSIONS -->
+    <div class="tab-pane" id="tab-versions" hidden>
+      <div class="card" id="versionsSection" hidden>
+        <h2 class="section-label">Versions</h2>
+        <div id="versionList" class="version-list"></div>
+        <p class="hint" id="compareHint" hidden>Save another version to compare two.</p>
+        <div class="error-strip" id="versionsErr" hidden></div>
+        <div id="compareBox" class="compare-box" hidden></div>
+      </div>
+    </div>
   </aside>
 </main>
 
