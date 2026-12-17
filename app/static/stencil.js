@@ -18,15 +18,45 @@ const ST_DEFAULTS = {                    // 1/4 in foot; thickness and border: s
   units: 'in', offset_mm: 6.35, kind: 'both', thickness_mm: 6.35, border_mm: 25.4,
 };
 const ST_FIELDS = { offset_mm: 'stOffset', thickness_mm: 'stThick', border_mm: 'stBorder' };
+const ST_LIMITS = {                      // match StencilRequest on the server
+  offset_mm: { name: 'Needle offset', min: 0, max: 50 },
+  thickness_mm: { name: 'Thickness', min: 0.5, max: 50 },
+  border_mm: { name: 'Plate border', min: 2, max: 100 },
+};
+const ST_KINDS = ['both', 'inside', 'outside'];
+const ST_STEP = { in: 0.125, mm: 0.5 };  // per arrow press; "any" would step a whole inch
 
 S.stencil = null;                        // { body, data, choice: [], sig }
 let stShownUnits = 'in';
 let stReq = 0;                           // bumped by each preview and settings change
 
+const stInRange = (key, mm) =>
+  Number.isFinite(mm) && mm >= ST_LIMITS[key].min && mm <= ST_LIMITS[key].max;
+
+/* Stored settings, with anything the server would refuse back at its default:
+ * a bad value kept here would fail every preview, reload or not. */
 function stLoad() {
-  try {
-    return { ...ST_DEFAULTS, ...JSON.parse(localStorage.getItem(ST_KEY) || '{}') };
-  } catch { return { ...ST_DEFAULTS }; }
+  let v = {};
+  try { v = JSON.parse(localStorage.getItem(ST_KEY) || '{}') || {}; } catch { /* defaults */ }
+  v = { ...ST_DEFAULTS, ...v };
+  if (!(v.units in ST_UNIT_MM)) v.units = ST_DEFAULTS.units;
+  if (!ST_KINDS.includes(v.kind)) v.kind = ST_DEFAULTS.kind;
+  for (const key of Object.keys(ST_FIELDS)) if (!stInRange(key, v[key])) v[key] = ST_DEFAULTS[key];
+  return v;
+}
+
+/* What's wrong with the sizes, naming the field and its range in the units
+ * shown; '' when the server will take them. */
+function stProblem(v) {
+  const k = ST_UNIT_MM[v.units];
+  for (const [key, { name, min, max }] of Object.entries(ST_LIMITS)) {
+    if (stInRange(key, v[key])) continue;
+    // Rounded inwards, so the limits as printed are accepted.
+    const lo = Math.ceil(min / k * 100) / 100, hi = Math.floor(max / k * 100) / 100;
+    const now = Number.isFinite(v[key]) ? `is ${+(v[key] / k).toFixed(3)} ${v.units}` : 'is empty';
+    return `${name} ${now}: set it between ${lo} and ${hi} ${v.units}.`;
+  }
+  return '';
 }
 
 function stShow(v) {
@@ -35,6 +65,7 @@ function stShow(v) {
   $('stKind').value = v.kind;
   const k = ST_UNIT_MM[v.units];
   for (const [key, id] of Object.entries(ST_FIELDS)) {
+    $(id).step = ST_STEP[v.units];
     $(id).value = +(v[key] / k).toFixed(v.units === 'in' ? 3 : 2);
   }
   $('stBorderRow').hidden = v.kind === 'outside';
@@ -71,9 +102,12 @@ function stDrop(why) {
 async function stencilPreview() {
   clearError('stencilErr');
   const v = stRead();
+  // The border isn't used or shown for an outside stencil, so it can't be the problem.
+  if (v.kind === 'outside' && !stInRange('border_mm', v.border_mm)) v.border_mm = ST_DEFAULTS.border_mm;
   // An offset of 0 is allowed: the stencil is then the shape itself, to trace.
-  if (!(v.offset_mm >= 0) || !(v.thickness_mm > 0) || !(v.border_mm > 0)) {
-    showError('stencilErr', 'Set an offset of 0 or more, and a thickness and border above zero.');
+  const problem = stProblem(v);
+  if (problem) {
+    showError('stencilErr', problem);
     return;
   }
   localStorage.setItem(ST_KEY, JSON.stringify(v));
@@ -118,7 +152,10 @@ async function stencilPreview() {
 
 function stDetail(body) {
   if (typeof body.detail === 'string') return body.detail;
-  if (Array.isArray(body.detail)) return 'Check the offset, thickness and border sizes.';
+  if (Array.isArray(body.detail)) {       // the request didn't validate: say which part
+    return `The server refused the request: ${body.detail.slice(0, 3)
+      .map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ')}`;
+  }
   return '';
 }
 

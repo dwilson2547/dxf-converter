@@ -4,6 +4,17 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+## Unreleased
+
+### Fixed
+- **Stencil previews stuck on "Check the offset, thickness and border sizes."** The Quilt tab
+  (3.5.0) is short enough that the wheel, with nothing to scroll, moved a focused size box a whole
+  inch per notch, past what the server takes. The bad size was remembered in the browser, so every
+  later preview failed, on any drawing, reload or not. A remembered size out of range now goes back to its default, only sizes in range
+  are remembered, and the message names the box, its value and its range.
+- **The wheel no longer changes a number box**, on any tab; it scrolls. Arrow keys step stencil
+  sizes by 1/8 in or 0.5 mm.
+
 ## 3.5.0 — 2026-12-15
 
 ### Changed

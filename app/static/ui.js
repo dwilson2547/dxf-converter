@@ -21,6 +21,13 @@ function escapeHtml(s) {
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+/* Scrolling the page with the pointer over a focused number box would step the
+ * number instead. Let go of the box first, so the wheel only ever scrolls. */
+document.addEventListener('wheel', (e) => {
+  const box = document.activeElement;
+  if (box && box === e.target && box.type === 'number') box.blur();
+}, { passive: true });
+
 /* ---------- inline errors ----------
  * An error strip sits under the control whose action failed. It stays until
  * the next success there (or the user dismisses it), unlike a toast. */

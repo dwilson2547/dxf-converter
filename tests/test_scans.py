@@ -160,6 +160,17 @@ def test_load_a_version_round_trips_settings_paths_and_view(client, store, dan):
     assert v["label"] == "first try"
 
 
+def test_a_loaded_versions_paths_go_straight_into_a_stencil(client, store, dan):
+    """The editor posts a saved version's paths back as they came."""
+    square = {"points": [[0, 0], [80, 0], [80, 80], [0, 80]], "closed": True,
+              "layer": "PROFILE", "color": None, "kind": "poly"}
+    sid = save(client, dan, paths=[square])["scan"]["id"]
+    v = client.get(f"/api/scans/{sid}/versions/1", headers=dan).json()
+    res = client.post("/api/stencil/preview", json={"paths": v["paths"]})
+    assert res.status_code == 200, res.text
+    assert [s["width_mm"] for s in res.json()["shapes"]] == [80]
+
+
 def test_scan_detail_lists_versions_without_geometry(client, store, dan):
     sid = save(client, dan)["scan"]["id"]
     new_version(client, dan, sid, parent_number=1)
