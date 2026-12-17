@@ -4,7 +4,7 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
-## Unreleased
+## 3.5.1 — 2026-12-17
 
 ### Fixed
 - **Stencil previews stuck on "Check the offset, thickness and border sizes."** The Quilt tab

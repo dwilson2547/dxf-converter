@@ -1,6 +1,6 @@
 # Every stencil preview failed with "Check the offset, thickness and border sizes." (3.5.0)
 
-**Date:** 2026-12-17 · **Fixed in:** unreleased (after 3.5.0)
+**Date:** 2026-12-17 · **Fixed in:** 3.5.1
 
 ## Symptom
 In the Quilt tab, Preview Stencil on a saved scan answered "Check the offset, thickness and border
