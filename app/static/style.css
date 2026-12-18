@@ -175,6 +175,7 @@ main { display: flex; flex: 1; min-height: 0; }
 #svg { flex: 1; width: 100%; background: var(--stage-bg); touch-action: none; cursor: grab; }
 #svg.panning { cursor: grabbing; }
 #svg.picking, #svg.scaling-pick { cursor: crosshair; }
+#svg.scaling-pick.panning { cursor: grabbing; }
 
 /* --- right panel & task tabs --- */
 .panel {
@@ -286,7 +287,9 @@ kbd {
 
 /* 2-point scaling ruler */
 .measure-line { fill: none; stroke: #ffd166; stroke-dasharray: 4 2; pointer-events: none; }
-.measure-pin { fill: #ffd166; stroke: #121316; pointer-events: none; }
+.measure-halo { fill: none; stroke: #121316; pointer-events: none; }
+.measure-pin { fill: none; stroke: #ffd166; pointer-events: all; cursor: move; }
+.measure-pin:hover { fill: rgba(255, 209, 102, .35); }
 .measure-lbl { fill: #ffd166; font-weight: 700; pointer-events: none; paint-order: stroke; stroke: #121316; stroke-linejoin: round; }
 .snap-ring { fill: none; stroke: #ffd166; pointer-events: none; }
 

@@ -4,6 +4,18 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+## Unreleased
+
+### Changed
+- **2-point scaling: pan and zoom while picking.** A point is placed when the button comes up
+  without the pointer having moved; a drag pans, and the wheel zooms, so you can close in on the
+  exact spot before clicking. Before, the press itself placed the point.
+- **The two scale points can be moved.** They are handles, like a path's points: drag one to
+  another spot (it snaps to a nearby point the same way picking does) and the measured distance
+  follows, instead of re-picking both. They are drawn hollow, so the spot under them stays visible.
+  They show only on **Prepare → 2 Points**, so they never cover a path's points elsewhere;
+  **Clear points** or Escape removes them.
+
 ## 3.5.1 — 2026-12-17
 
 ### Fixed

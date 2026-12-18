@@ -6,6 +6,7 @@
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 const MM_PER_IN = 25.4;
+const CLICK_SLOP_PX = 4;  // a press that moves further than this is a drag (pan), not a click
 
 const S = {
   id: null,
@@ -25,7 +26,8 @@ const S = {
   pixels: null,           // the photo, drawn to a canvas for the eyedropper
   units: 'in',            // 'in' | 'mm' for Prepare & Scaling
   scaleMode: '2pt',       // '2pt' | 'diam' | 'box'
-  scalePick: null,        // null | { active: bool, pts: [[mx,my], ...], hover: [mx,my]|null, snapped: bool }
+  scalePick: null,        // null | { active: bool, pts: [[mx,my], ...], hover: [mx,my]|null, snapped: bool,
+                          //          ring: [mx,my]|null (snap target of a pin being dragged) }
 };
 
 try {
@@ -79,6 +81,13 @@ function switchTab(name) {
     p.hidden = p.id !== `tab-${name}`;
   });
   if (name !== 'prepare' && S.scalePick && S.scalePick.active) cancel2ptPick();
+  if (S.page) render();                 // scale points show on Prepare only
+}
+
+/* The scale points are drawn, and can be grabbed, only where they're used:
+ * elsewhere they'd sit on top of the path points they snapped to. */
+function scalePinsShown() {
+  return !!S.scalePick && !$('tab-prepare').hidden && S.scaleMode === '2pt';
 }
 
 function fmtLen(mm) {
@@ -252,6 +261,8 @@ function updateScalePanel() {
     $('twoPtMeasuredRow').hidden = true;
     $('apply2ptBtn').disabled = true;
   }
+  $('cancel2ptBtn').hidden = !S.scalePick;
+  $('cancel2ptBtn').textContent = S.scalePick && S.scalePick.active ? 'Cancel' : 'Clear points';
 }
 
 function setScaleMode(m) {
@@ -264,17 +275,18 @@ function setScaleMode(m) {
   $('scalePaneBox').hidden = m !== 'box';
   if (m !== '2pt' && S.scalePick && S.scalePick.active) cancel2ptPick();
   updateScalePanel();
+  if (S.page) render();
 }
 
 function start2ptPick() {
   clearError('scale2ptErr');
   if (S.picking) setPicking(false);
-  S.scalePick = { active: true, pts: [], hover: null, snapped: false };
+  S.scalePick = { active: true, pts: [], hover: null, snapped: false, ring: null };
   $('pick2ptBtn').classList.add('active');
   $('pick2ptBtn').textContent = 'Picking…';
   $('cancel2ptBtn').hidden = false;
   $('svg').classList.add('scaling-pick');
-  $('status').textContent = 'Click point 1 on your drawing (snaps near vertices)…';
+  $('status').textContent = 'Click point 1 (snaps near vertices) · drag to pan, scroll to zoom…';
   updateScalePanel();
   render();
 }
@@ -301,6 +313,24 @@ function snapModelPoint(lx, ly) {
     }
   }
   return best;
+}
+
+/* A click (press and release without dragging) while picking places the next
+ * point. Both placed, picking ends; the points stay, and can be dragged. */
+function placeScalePoint(lx, ly) {
+  const sp = S.scalePick;
+  sp.pts.push(snapModelPoint(lx, ly).pt);
+  if (sp.pts.length === 1) {
+    $('status').textContent = 'Click point 2 · drag to pan, scroll to zoom…';
+    return;
+  }
+  sp.active = false;
+  sp.hover = null;
+  $('pick2ptBtn').classList.remove('active');
+  $('pick2ptBtn').textContent = 'Re-pick 2 points';
+  $('svg').classList.remove('scaling-pick');
+  updateScalePanel();
+  $('twoPtTarget').focus();
 }
 
 function apply2ptScale() {
@@ -668,7 +698,7 @@ function el(name, attrs, cls) {
 }
 
 function renderScaleOverlay(g, k) {
-  if (!S.scalePick) return;
+  if (!scalePinsShown()) return;
   const pts = S.scalePick.pts;
   const end = pts.length === 2 ? pts[1] : (S.scalePick.active ? S.scalePick.hover : null);
   if (pts.length >= 1 && end) {
@@ -688,12 +718,19 @@ function renderScaleOverlay(g, k) {
       g.appendChild(lbl);
     }
   }
-  for (const p of pts) {
+  // Handles like a path's points: drag one to move it. Hollow, so the spot
+  // it marks stays visible under it; a dark halo keeps it readable on paper.
+  pts.forEach((p, n) => {
     const [lx, ly] = toLocal(p);
-    g.appendChild(el('circle', { cx: lx, cy: ly, r: 4.5 / k, 'stroke-width': 1.5 / k }, 'measure-pin'));
-  }
-  if (S.scalePick.active && S.scalePick.hover && S.scalePick.snapped) {
-    const [lx, ly] = toLocal(S.scalePick.hover);
+    g.appendChild(el('circle', { cx: lx, cy: ly, r: 4.5 / k, 'stroke-width': 3.5 / k }, 'measure-halo'));
+    const pin = el('circle', { cx: lx, cy: ly, r: 4.5 / k, 'stroke-width': 1.8 / k }, 'measure-pin');
+    pin.dataset.pin = n;
+    g.appendChild(pin);
+  });
+  const ring = S.scalePick.ring
+    || (S.scalePick.active && S.scalePick.snapped ? S.scalePick.hover : null);
+  if (ring) {
+    const [lx, ly] = toLocal(ring);
     g.appendChild(el('circle', { cx: lx, cy: ly, r: 7 / k, 'stroke-width': 1.5 / k }, 'snap-ring'));
   }
 }
@@ -934,28 +971,23 @@ function setupCanvas() {
       pickAt(lx, ly).catch((err) => showError('detectErr', err.message));
       return;
     }
-    if (S.scalePick && S.scalePick.active) {
-      const [lx, ly] = screenToLocal(e);
-      const snap = snapModelPoint(lx, ly);
-      S.scalePick.pts.push(snap.pt);
-      if (S.scalePick.pts.length === 1) {
-        $('status').textContent = 'Click point 2 on your drawing…';
-      } else if (S.scalePick.pts.length >= 2) {
-        S.scalePick.active = false;
-        S.scalePick.hover = null;
-        $('pick2ptBtn').classList.remove('active');
-        $('pick2ptBtn').textContent = 'Re-pick 2 points';
-        $('cancel2ptBtn').hidden = true;
-        $('svg').classList.remove('scaling-pick');
-        updateScalePanel();
-        $('twoPtTarget').focus();
-      }
-      render();
+    svg.setPointerCapture(e.pointerId);
+    const target = e.target;
+
+    // A scale point is dragged like a path's point, picking or not.
+    if (S.scalePick && target.dataset.pin !== undefined) {
+      mode = 'pin';
+      start = { pin: +target.dataset.pin };
+      S.scalePick.hover = null;
       return;
     }
 
-    svg.setPointerCapture(e.pointerId);
-    const target = e.target;
+    // Picking: decided on release, so a drag can pan to the spot first.
+    if (S.scalePick && S.scalePick.active) {
+      mode = 'pick';
+      start = { x: e.clientX, y: e.clientY, tx: S.view.tx, ty: S.view.ty, moved: false };
+      return;
+    }
 
     if (target.classList.contains('vert')) {
       const pi = +target.dataset.path, vi = +target.dataset.index;
@@ -1003,17 +1035,33 @@ function setupCanvas() {
       $('coords').textContent = S.units === 'in'
         ? `${(m[0] / MM_PER_IN).toFixed(3)}, ${(m[1] / MM_PER_IN).toFixed(3)} in`
         : `${m[0].toFixed(2)}, ${m[1].toFixed(2)} mm`;
-      if (S.scalePick && S.scalePick.active) {
+      if (S.scalePick && S.scalePick.active && mode !== 'pin') {
         const snap = snapModelPoint(lx, ly);
         S.scalePick.hover = snap.pt;
         S.scalePick.snapped = snap.snapped;
-        render();
-        return;
+        if (!mode) { render(); return; }
       }
     }
     if (!mode) return;
 
-    if (mode === 'pan') {
+    if (mode === 'pick') {
+      if (!start.moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) > CLICK_SLOP_PX) {
+        start.moved = true;
+        svg.classList.add('panning');
+      }
+      if (start.moved) {
+        S.view.tx = start.tx + (e.clientX - start.x);
+        S.view.ty = start.ty + (e.clientY - start.y);
+      }
+      render();
+    } else if (mode === 'pin') {
+      if (!S.scalePick) { mode = null; return; }   // cleared mid-drag (Escape)
+      const [lx, ly] = screenToLocal(e);
+      const snap = snapModelPoint(lx, ly);
+      S.scalePick.pts[start.pin] = snap.pt;
+      S.scalePick.ring = snap.snapped ? snap.pt : null;
+      render();
+    } else if (mode === 'pan') {
       S.view.tx = start.tx + (e.clientX - start.x);
       S.view.ty = start.ty + (e.clientY - start.y);
       render();
@@ -1035,6 +1083,10 @@ function setupCanvas() {
       const [lx, ly] = screenToLocal(e);
       selectInBand(start[0], start[1], lx, ly, e.ctrlKey || e.metaKey);
       bandEl = null;
+    } else if (mode === 'pick' && !start.moved && S.scalePick && S.scalePick.active) {
+      placeScalePoint(...screenToLocal(e));
+    } else if (mode === 'pin' && S.scalePick) {
+      S.scalePick.ring = null;
     }
     mode = null;
     svg.classList.remove('panning');
@@ -1273,7 +1325,7 @@ function init() {
       e.preventDefault(); deleteSelection();
     } else if (e.key === 'Escape') {
       if (S.picking) setPicking(false);
-      if (S.scalePick && S.scalePick.active) cancel2ptPick();
+      if (scalePinsShown()) cancel2ptPick();      // stops picking, or clears the points
       S.sel.clear(); S.selVert = null; render();
     } else if ((e.key === 'b' || e.key === 'B') && !e.ctrlKey && !e.metaKey && S.compare
                && currentView === 'editor') {
