@@ -265,6 +265,9 @@ Known limits: a letter fused to a freeform shape (an initial joined to a swash) 
 the swash and is smoothed, not squared. Single-pixel jogs can survive on letters from a
 low-resolution photo.
 
+Before tuning detection, read [`docs/detection-log.md`](docs/detection-log.md): why each rule and
+threshold is what it is, what was tried and dropped, and the images to re-check.
+
 ## If a scan gives you trouble
 
 - **Strokes broken into pieces** — faint pencil or a drying pen. Try `--close-gaps-mm 0.3`, or
@@ -310,7 +313,7 @@ Releasing `X.Y.Z` (see [`CHANGELOG.md`](CHANGELOG.md)):
 
 ```
 # 1. bump __version__ in dxfconv/__init__.py, version/appVersion in Chart.yaml,
-#    add a CHANGELOG entry
+#    add a CHANGELOG entry (and one in docs/detection-log.md if detection changed)
 # 2. build and push the release tag and :latest
 docker build -t dwilson2547/dxf-converter:X.Y.Z -t dwilson2547/dxf-converter:latest .
 docker push dwilson2547/dxf-converter:X.Y.Z && docker push dwilson2547/dxf-converter:latest

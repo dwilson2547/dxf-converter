@@ -4,6 +4,9 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+Why detection changed, with measurements and what was tried and dropped:
+[`docs/detection-log.md`](docs/detection-log.md).
+
 ## 3.6.0 — 2026-12-22
 
 Photo detection, tuned on two Texaco signs whose results needed redrawing by hand: one photographed
