@@ -5,13 +5,18 @@ that: the "ink" is several colours, the substrate is shiny and shaded, and in
 grayscale red paint and a gold rim are the same mid-tone. So photo mode works
 in colour:
 
-  1. Cluster the photo's colours (k-means in Lab). The cluster that owns the
-     image border is the background; everything else is the object.
-  2. Decide which colours are ink. Picked colours (eyedropper / --ink) win.
-     Otherwise every non-background colour covering less than a third of the
-     object is ink; the big areas (a painted field, a metal rim) are substrate.
+  1. Find the object (find_object): by colour on a plain backdrop, by GrabCut
+     on a busy one.
+  2. Find its colours, as many as it has (_colours), and decide which are ink.
+     Picked colours (eyedropper / --ink) win. Otherwise the biggest colour is
+     the substrate, and so is any other covering a third of the object (a metal
+     rim) unless it is black.
+     With a set number of colours, the whole photo is clustered into that many
+     instead, and the one owning the image border is the background.
   3. Assign every pixel of an upsampled copy to its nearest palette colour.
-     Upsampling first gives smooth contours from a low-resolution photo.
+     Upsampling first gives smooth contours from a low-resolution photo. Then
+     correct pixels that are ink mixed with substrate: blurred edges (unblend)
+     and ink washed out by a reflection (recover_glare).
   4. Clean each ink mask: drop specks; drop "halo" slivers — the blended
      fringe along the edge of another colour, which nearest-colour assignment
      inevitably hands to some third colour; and drop low-contrast blobs, where
@@ -43,6 +48,7 @@ HALO_PX = 2.0
 HALO_FRACTION = 0.5
 MIN_AREA_PX = 30.0        # specks, in source px^2
 CARVE_PX = 1.5            # gap cut between a ring and what touches it
+ATTACHED_PX = 5.0         # how far something attached to a ring reaches from it
 CIRCLE_TOL_PX = 0.9
 SMOOTH_PX = 2.5           # half-window of corner-preserving smoothing
 SIMPLIFY_PX = 0.5
@@ -56,6 +62,29 @@ MIN_CONTRAST = 18.0       # Lab distance an ink blob must stand out from its sur
 SQUARE_CORNER_PX = 7.0
 SQUARE_SIMPLIFY_PX = 1.5
 SHARE_LINE_PX = 1.2
+# finding the object
+PLAIN_DIST = 12.0         # Lab distance still counted as "the background colour"
+PLAIN_SHARE = 0.8         # share of the border that must match for a plain background
+CUT_PX = 700              # GrabCut works on a copy this size
+# automatic palette
+AUTO_K = 14               # over-cluster to this many, then merge
+AUTO_MERGE = 30.0         # Lab distance under which two clusters are one colour
+AUTO_MIN_SHARE = 0.012    # colours covering less of the object are noise
+AUTO_MAX = 7
+FALLBACK_K = 4            # colours to look for when no object was found
+DARK_L = 64.0             # 0-255: black print is ink however much there is of it
+# glare
+GLARE_MIN, GLARE_MAX = 0.25, 0.85   # how washed out (0 ink .. 1 substrate) to look at
+GLARE_OFF = 16.0          # Lab distance off the ink-substrate line
+GLARE_CORE_PX = 1.25      # wider than an edge's blur
+SMALL_BLOB_PX = 300.0     # source px^2: see drop_off_colour
+OFF_COLOUR = 45.0         # Lab distance off the ink-substrate line; a small mark's
+                          # own blur reaches 39
+FINE_PX = 10.0            # lettering lower than this can't be traced
+FINE_SOLIDITY = 0.8       # lettering fills less of its hull; a dot or hole more
+NIB_DEG = 45.0            # see round_off
+NIB_HEIGHT = 0.2          # of the radius
+NIB_PX = 2.0
 
 
 # --- colour -------------------------------------------------------------------
@@ -140,6 +169,358 @@ def build_palette(bgr: np.ndarray, k: int, inks: list[str]):
         "substrate": lab_to_hex(palette[max(rest, key=lambda i: counts[i])]) if rest else None,
     }
     return palette, ink_ids, bg_id, info
+
+
+def find_object(bgr: np.ndarray):
+    """Where the object is: (mask 0/255 at source size, background Lab or None).
+
+    A plain backdrop is anything close to the border's colour and connected to
+    the border, so a white sign on white paper keeps its faint edge. A busy one
+    (wood, a tablecloth) has no single colour to compare with, so GrabCut
+    separates it instead, learning the background from the image's margin.
+    (None, None) when neither gives a believable object: the caller then falls
+    back on the palette's border colour.
+    """
+    h, w = bgr.shape[:2]
+    lab = _lab(cv2.GaussianBlur(bgr, (3, 3), 0))
+    border = np.vstack([lab[0], lab[-1], lab[:, 0], lab[:, -1]])
+    bg = np.median(border, axis=0)
+    if (np.linalg.norm(border - bg, axis=1) < PLAIN_DIST).mean() >= PLAIN_SHARE:
+        far = (np.linalg.norm(lab - bg, axis=2) >= PLAIN_DIST).astype(np.uint8)
+        mask = _solid(far)
+        return (mask, bg) if mask is not None else (None, None)
+
+    f = min(1.0, CUT_PX / max(h, w))
+    small = cv2.resize(bgr, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else bgr
+    sh, sw = small.shape[:2]
+    pad = max(2, int(0.02 * max(sh, sw)))
+    gc = np.zeros((sh, sw), np.uint8)
+    cv2.setRNGSeed(0)
+    cv2.grabCut(small, gc, (pad, pad, sw - 2 * pad, sh - 2 * pad),
+                np.zeros((1, 65)), np.zeros((1, 65)), 8, cv2.GC_INIT_WITH_RECT)
+    fg = ((gc == cv2.GC_FGD) | (gc == cv2.GC_PR_FGD)).astype(np.uint8)
+    mask = _solid(fg)
+    if mask is None:
+        return None, None
+    mask = _peel(mask, _lab(small))
+    if mask is None:
+        return None, None
+    if f < 1:
+        mask = ((cv2.resize(mask, (w, h), interpolation=cv2.INTER_LINEAR) > 127) * 255
+                ).astype(np.uint8)
+    return mask, None
+
+
+def _solid(fg: np.ndarray):
+    """Biggest piece, thin attachments off, holes filled; None if not an object."""
+    fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN,
+                          cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    n, lbl, st, _ = cv2.connectedComponentsWithStats(fg, 8)
+    if n <= 1:
+        return None
+    big = (lbl == 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
+    cs, _ = cv2.findContours(big, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    out = np.zeros_like(big)
+    cv2.drawContours(out, cs, -1, 255, -1)
+    return out if (out > 0).mean() > 0.05 else None
+
+
+def _peel(mask: np.ndarray, lab: np.ndarray):
+    """Take off backdrop GrabCut left on the object's edge (a shadow under it).
+
+    It is reached from outside and matches none of the object's main colours."""
+    main = [c for c, share in _colours(lab, mask) if share >= 0.05]
+    if not main:
+        return mask
+    # Hue counts more than lightness: the object's own shading shifts lightness, a cloth in
+    # shadow is as dark as black enamel but not as neutral.
+    weight = np.array((0.7, 1.2, 1.2), np.float32)
+    d = np.min([np.linalg.norm((lab - c) * weight, axis=2) for c in main], axis=0)
+    odd = ((d > 22) & (mask > 0)).astype(np.uint8)
+    odd = cv2.morphologyEx(odd, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, lbl = cv2.connectedComponents(odd, connectivity=4)
+    edge = cv2.dilate(255 - mask, np.ones((5, 5), np.uint8)) > 0
+    touching = np.unique(lbl[edge & (odd > 0)])
+    return _solid(((mask > 0) & ~np.isin(lbl, touching[touching > 0])).astype(np.uint8))
+
+
+def _colours(lab: np.ndarray, mask: np.ndarray) -> list:
+    """The object's colours as [(lab, share)], biggest first.
+
+    Over-cluster, then merge clusters that are shades of one colour, so the
+    count comes from the photo. Only flat areas vote: the blend along an edge
+    is not a colour of its own.
+    """
+    k3 = np.ones((3, 3), np.uint8)
+    inside = cv2.erode(mask, np.ones((5, 5), np.uint8)) > 0
+    grad = (cv2.dilate(lab, k3) - cv2.erode(lab, k3)).max(axis=2)
+    flat = lab[inside & (grad < 14)]
+    if len(flat) < 500:
+        flat = lab[mask > 0]
+    if len(flat) < AUTO_K:
+        return []
+    rng = np.random.default_rng(0)
+    flat = flat[rng.choice(len(flat), min(len(flat), 60000), replace=False)]
+    crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 50, 0.5)
+    cv2.setRNGSeed(0)
+    _, lbl, centres = cv2.kmeans(flat, AUTO_K, None, crit, 4, cv2.KMEANS_PP_CENTERS)
+    share = np.bincount(lbl.ravel(), minlength=AUTO_K) / len(flat)
+    groups = [(c.astype(float), s) for c, s in zip(centres, share) if s > 0]
+    while len(groups) > 1:
+        # Shades of one colour differ mostly in lightness, so it counts less.
+        best = min(((np.linalg.norm((a[0] - b[0]) * (0.6, 1, 1)), i, j)
+                    for i, a in enumerate(groups) for j, b in enumerate(groups) if i < j))
+        if best[0] >= AUTO_MERGE:
+            break
+        (ca, sa), (cb, sb) = groups[best[1]], groups[best[2]]
+        merged = ((ca * sa + cb * sb) / (sa + sb), sa + sb)
+        groups = [g for i, g in enumerate(groups) if i not in best[1:]] + [merged]
+    groups.sort(key=lambda g: -g[1])
+    kept = [g for g in groups if g[1] >= AUTO_MIN_SHARE][:AUTO_MAX]
+    return [(c.astype(np.float32), s) for c, s in kept]
+
+
+def auto_palette(bgr: np.ndarray, mask: np.ndarray, bg, inks: list[str]):
+    """build_palette for an object already found: (palette, ink_ids, bg_id, info).
+    The number of colours comes from the photo; picked inks replace the found
+    colours they match. None when the object is all one colour."""
+    f = min(1.0, PALETTE_PX / max(bgr.shape[:2]))
+    if f < 1:
+        bgr = cv2.resize(bgr, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+        mask = cv2.resize(mask, bgr.shape[1::-1], interpolation=cv2.INTER_NEAREST)
+    lab = _lab(cv2.bilateralFilter(bgr, 9, 30, 9))
+    found = _colours(lab, mask)
+    if len(found) < 2:
+        return None
+    if bg is None:
+        bg = np.median(lab[mask == 0], axis=0)
+    colours = [c for c, _ in found]
+    if inks:
+        picks = [hex_to_lab(c) for c in inks]
+        # A found colour sitting on a picked one would split that ink in two.
+        rest = [c for c in colours if min(np.linalg.norm(p - c) for p in picks) > 20]
+        if not rest:
+            return None
+        colours = picks + rest
+        ink_ids, sub = list(range(len(picks))), len(picks)
+    else:
+        # The biggest colour is what the rest is printed on. Another big area (a
+        # metal rim) is substrate too, unless it is black: that is print.
+        sub = 0
+        ink_ids = [i for i, (c, s) in enumerate(found)
+                   if i and (s < SUBSTRATE_FRACTION or c[0] < DARK_L)
+                   and np.linalg.norm(c - bg) > PLAIN_DIST] or [len(found) - 1]
+    palette = np.array(colours + [bg], np.float32)
+    return palette, ink_ids, len(colours), {
+        "auto": not inks,
+        "colors": [lab_to_hex(c) for c in palette],
+        "background": lab_to_hex(bg),
+        "inks": [lab_to_hex(palette[i]) for i in ink_ids],
+        "substrate": lab_to_hex(palette[sub]),
+    }, sub
+
+
+def _along(lab, ink, sub):
+    """(t, off): how far each pixel is from ink (0) to substrate (1), and its
+    Lab distance from the line between them."""
+    axis = sub - ink
+    length = float(np.linalg.norm(axis))
+    t = np.zeros(lab.shape[:2], np.float32)
+    sq = np.zeros_like(t)
+    for ch in range(3):         # by channel: no full-size 3-channel temporaries
+        rel = lab[..., ch] - ink[ch]
+        t += rel * np.float32(axis[ch] / length)
+        rel *= rel
+        sq += rel
+    sq -= t * t
+    np.maximum(sq, 0, out=sq)
+    np.sqrt(sq, out=sq)
+    t /= length
+    return t, sq
+
+
+def nearest_line(labels, lab, palette, ink_ids, sub_id: int):
+    """For each pixel the ink whose ink-substrate line it lies nearest:
+    (ink, t, off), and its distance off its present ink's line."""
+    best_off = np.full(labels.shape, np.inf, np.float32)
+    best_t = np.zeros(labels.shape, np.float32)
+    best = np.zeros(labels.shape, np.uint8)
+    own_off = np.full(labels.shape, np.inf, np.float32)
+    for i in ink_ids:
+        t, off = _along(lab, palette[i], palette[sub_id])
+        # Past either end it is no blend: measure to the end instead.
+        over = np.maximum(-t, t - 1)
+        np.maximum(over, 0, out=over)
+        over *= np.float32(np.linalg.norm(palette[sub_id] - palette[i]))
+        off = np.hypot(off, over)
+        mine = labels == i
+        own_off[mine] = off[mine]
+        better = off < best_off
+        best_off[better], best_t[better], best[better] = off[better], t[better], i
+    return best, best_t, best_off, own_off
+
+
+def unblend(labels, ink_ids, sub_id: int, line) -> np.ndarray:
+    """Undo nearest-colour's mistake on pixels that are part ink, part substrate.
+
+    Halfway from black to white is grey, and the palette colour nearest to grey
+    may well be a dark green. Such a pixel lies on the line from its own ink to
+    the substrate and off every other ink's, so go by the line it lies on.
+    """
+    best, t, off, own_off = line
+    # Another ink must fit clearly better, or noise along a dark green's edge
+    # flips it to black.
+    blend = np.isin(labels, ink_ids) & (off < GLARE_OFF) & np.where(
+        best != labels, off < 0.5 * own_off, t > 0.5)
+    out = labels.copy()
+    out[blend] = np.where(t[blend] < 0.5, best[blend], sub_id)
+    return out
+
+
+def absorb_specks(labels, ink_ids, u: int) -> np.ndarray:
+    """A speck of one ink on the edge of another is that ink's own shading (a
+    dark green's edge reads as black): give it to the ink it sits against."""
+    out = labels.copy()
+    k = np.ones((3, 3), np.uint8)
+    for i in ink_ids:
+        n, lbl, st, _ = cv2.connectedComponentsWithStats((labels == i).astype(np.uint8), 8)
+        for c in np.nonzero(st[1:, cv2.CC_STAT_AREA] < MIN_AREA_PX * u * u)[0] + 1:
+            x, y, w, h = st[c][:4]
+            win = np.s_[max(0, y - 1):y + h + 1, max(0, x - 1):x + w + 1]
+            comp = lbl[win] == c
+            ring = (cv2.dilate(comp.astype(np.uint8), k) > 0) & ~comp
+            around = labels[win][ring]
+            if not len(around):
+                continue
+            j = int(np.bincount(around).argmax())
+            if j != i and j in ink_ids:
+                out[win][comp] = j
+    return out
+
+
+def recover_glare(labels, palette, ink_ids, sub_id: int, sil, u: int, line) -> np.ndarray:
+    """Give ink washed out by a reflection back to its ink.
+
+    A reflection adds white, so the ink drifts toward the substrate's colour
+    and past the halfway point gets assigned to it. An edge's blur does the
+    same but is a pixel wide; so a washed-out area counts only where it is
+    wider than that, and only when it joins ink of that colour.
+    """
+    best, t, off, _ = line
+    r = max(1, int(round(GLARE_CORE_PX * u)))
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    out = labels.copy()
+    washed = (sil > 0) & (off < GLARE_OFF) & (t > GLARE_MIN) & (t < GLARE_MAX)
+    for i in ink_ids:
+        axis = palette[sub_id] - palette[i]
+        if np.linalg.norm(axis) < 100 or axis[0] <= 0:   # only dark ink on lighter ground
+            continue
+        # Pixels already assigned to the ink count too, or their speckle would
+        # break a washed-out area into pieces too thin to pass.
+        others = np.isin(labels, [j for j in ink_ids if j != i])
+        hazy = (washed & (best == i) & ~others).astype(np.uint8)
+        core = cv2.morphologyEx(hazy, cv2.MORPH_OPEN, disc)
+        if not core.any():
+            continue
+        ink = cv2.dilate((labels == i).astype(np.uint8), disc)
+        n, lbl, st, _ = cv2.connectedComponentsWithStats(core, 8)
+        joined = np.unique(lbl[(ink > 0) & (core > 0)])
+        joined = joined[st[joined, cv2.CC_STAT_AREA] >= MIN_AREA_PX * u * u]
+        glare = np.isin(lbl, joined[joined > 0]).astype(np.uint8)
+        # Opening rounded its corners off: take back the haze right beside it.
+        out[(cv2.dilate(glare, disc) & hazy) > 0] = i
+    return out
+
+
+def drop_fine_print(m: np.ndarray, u: int, rejects: list) -> np.ndarray:
+    """Remove lettering too low to trace, whether ink or knocked out of it: a
+    line of legal text comes out as blots, not letters. Dots and holes are as
+    small but compact, so they stay unless they sit in such a line."""
+    cs, hier = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    if hier is None:
+        return m
+    small = {False: [], True: []}
+    for i, c in enumerate(cs):
+        w, h = cv2.minAreaRect(c)[1]
+        if min(w, h) >= FINE_PX * u:
+            continue
+        hull = cv2.contourArea(cv2.convexHull(c))
+        letter = max(w, h) < 4 * FINE_PX * u and cv2.contourArea(c) < FINE_SOLIDITY * hull
+        small[hier[0][i][3] >= 0].append((c, letter, max(w, h)))
+    out = m.copy()
+    for hole, marks in small.items():
+        boxes = [cv2.boundingRect(c) for c, _, _ in marks]
+        gone = [letter for _, letter, _ in marks]
+        if sum(gone) < 2:           # one odd mark is not a line of text
+            continue
+        todo = [i for i, g in enumerate(gone) if g]
+        while todo:
+            x, y, w, h = boxes[todo.pop()]
+            for j, (x2, y2, w2, h2) in enumerate(boxes):
+                gap = max(x2 - x - w, x - x2 - w2, y2 - y - h, y - y2 - h2)
+                if not gone[j] and gap < 0.5 * FINE_PX * u and marks[j][2] < 4 * FINE_PX * u:
+                    gone[j] = True
+                    todo.append(j)
+        for (c, _, _), g in zip(marks, gone):
+            if g:
+                cv2.drawContours(out, [c], -1, 255 if hole else 0, -1)
+                rejects.append({"reason": "small", "bbox": None,
+                                "area_px": int(cv2.contourArea(c) / u / u)})
+    return out
+
+
+def drop_off_colour(m, lab, ink, sub, u: int, rejects: list) -> np.ndarray:
+    """Remove small blobs that are some other colour altogether (a brass
+    grommet nearest to red): neither the ink nor a paler shade of it."""
+    n, lbl, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    out = m.copy()
+    for c in np.nonzero(st[1:, cv2.CC_STAT_AREA] < SMALL_BLOB_PX * u * u)[0] + 1:
+        x, y, w, h, area = st[c]
+        win = np.s_[y:y + h, x:x + w]
+        comp = lbl[win] == c
+        colour = np.median(lab[win][comp], axis=0)
+        off = _along(colour[None, None], ink, sub)[1][0, 0]
+        if off > OFF_COLOUR:
+            out[win][comp] = 0
+            rejects.append({"reason": "off colour", "area_px": int(area / u / u),
+                            "bbox": [int(v / u) for v in (x, y, w, h)]})
+    return out
+
+
+def round_off(sil: np.ndarray, u: int) -> np.ndarray:
+    """Trim nibs off the round part of a silhouette cut from a busy backdrop.
+
+    A dark stripe or shadow meeting a dark rim looks exactly like the rim, so
+    colour can't separate them; but where most of the edge follows a circle, a
+    bump or dent that is both narrow and shallow is backdrop. A bracket or a
+    hanging tab stands out further.
+    """
+    cs, _ = cv2.findContours(sil, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cs:
+        return sil
+    pts = max(cs, key=cv2.contourArea)[:, 0, :].astype(float)
+    cx, cy, r, _, _ = shapes.robust_circle(pts, NIB_PX * u)
+    near = np.abs(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy) - r) < NIB_PX * u
+    if not near.any() or _coverage(pts, cx, cy, near) < 0.5:
+        return sil
+    yy = np.arange(sil.shape[0], dtype=np.float32)[:, None]
+    xx = np.arange(sil.shape[1], dtype=np.float32)[None, :]
+    rr = np.hypot(xx - np.float32(cx), yy - np.float32(cy))
+    out = sil.copy()
+    for wrong, value in (((sil > 0) & (rr > r + NIB_PX * u), 0),
+                         ((sil == 0) & (rr < r - NIB_PX * u), 255)):
+        n, lbl, st, _ = cv2.connectedComponentsWithStats(wrong.astype(np.uint8), 4)
+        for c in range(1, n):
+            x, y, w, h = st[c][:4]
+            ys, xs = np.nonzero(lbl[y:y + h, x:x + w] == c)
+            if np.abs(rr[ys + y, xs + x] - r).max() > NIB_HEIGHT * r:
+                continue
+            ang = np.sort(np.arctan2(ys + y - cy, xs + x - cx))
+            # The widest empty stretch of angle is what the piece doesn't span.
+            empty = max(np.diff(ang).max(initial=0), 2 * np.pi - (ang[-1] - ang[0]))
+            if np.degrees(2 * np.pi - empty) < NIB_DEG:
+                out[ys + y, xs + x] = value
+    return out
 
 
 def assign(lab: np.ndarray, palette: np.ndarray, ink_ids=(), bias: float = 1.0) -> np.ndarray:
@@ -317,7 +698,13 @@ def carve_rings(m: np.ndarray, u: int) -> np.ndarray:
         cx, cy, r, frac, _ = shapes.robust_circle(pts, CIRCLE_TOL_PX * u)
         if r < 10 * u or not (0.5 <= frac < 0.97):
             continue
-        res = np.abs(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy) - r) < CIRCLE_TOL_PX * u
+        out_by = np.hypot(pts[:, 0] - cx, pts[:, 1] - cy) - r
+        # Nothing is attached to a shape that is just not quite round (an oval
+        # O): cutting it would only shave a crescent off.
+        reach = -out_by.min() if hier[0][i][3] >= 0 else out_by.max()
+        if reach < ATTACHED_PX * u:
+            continue
+        res = np.abs(out_by) < CIRCLE_TOL_PX * u
         if _coverage(pts, cx, cy, res) < 0.75:
             continue
         if yy is None:
@@ -394,6 +781,11 @@ def classify(c, u: int, cfg, rough: bool):
         cx, cy, r, frac, rms = shapes.robust_circle(pts, tol * u)
         if r >= 8 * u and frac >= need and rms <= max_rms * u:
             return "circle", (cx, cy, r)
+    if cfg.circles and len(pts) >= 60:
+        # A round sign seen slightly from the side. Emitted as a polyline.
+        e = shapes.fit_ellipse(pts, (2.0 if rough else 1.2) * u)
+        if e is not None:
+            return "ellipse", e
     if cfg.square and not rough:
         sm, _ = _outline(pts, u, CORNER_SPAN_LETTER_PX)
         coarse = cv2.approxPolyDP(sm.astype(np.float32).reshape(-1, 1, 2),
@@ -429,6 +821,10 @@ def trace_layer(m: np.ndarray, u: int, cfg, rough: bool = False) -> list:
 
         if kind == "circle":
             out.append((shapes.circle_points(*info), "circle"))
+            continue
+
+        if kind == "ellipse":
+            out.append((shapes.ellipse_points(*info), "poly"))
             continue
 
         # A counter inside a letter is part of the letter: it follows the
@@ -471,16 +867,41 @@ def extract(path: str, cfg):
     h, w = bgr.shape[:2]
     u = cfg.upsample or int(np.clip(round(TARGET_PX / max(h, w)), 1, 4))
 
-    palette, ink_ids, bg_id, info = build_palette(bgr, cfg.colors, cfg.inks)
+    # Automatic: find the object, then its colours. A set number of colours
+    # clusters the whole photo into that many instead.
+    obj, bg = find_object(bgr)
+    found = None
+    if obj is not None and cfg.colors < 2:
+        found = auto_palette(bgr, obj, bg, cfg.inks)
+    if found:
+        *found, sub_id = found
+    palette, ink_ids, bg_id, info = found or build_palette(
+        bgr, cfg.colors if cfg.colors >= 2 else FALLBACK_K, cfg.inks)
     up = cv2.resize(bgr, None, fx=u, fy=u, interpolation=cv2.INTER_CUBIC) if u > 1 else bgr
     lab = _lab(cv2.GaussianBlur(up, (5, 5), 0))
     labels = assign(lab, palette, ink_ids, 1.0 if info['auto'] else INK_BIAS)
-    sil = silhouette(labels, bg_id, u)
+    if obj is None:
+        sil = silhouette(labels, bg_id, u)
+    else:
+        sil = cv2.resize(obj, labels.shape[::-1], interpolation=cv2.INTER_CUBIC)
+        sil = ((cv2.GaussianBlur(sil, (0, 0), 1.2 * u) > 127) * 255).astype(np.uint8)
+        if bg is None and cfg.circles:
+            sil = round_off(sil, u)
+    if found:
+        line = nearest_line(labels, lab, palette, ink_ids, sub_id)
+        labels = unblend(labels, ink_ids, sub_id, line)
+        labels = absorb_specks(labels, ink_ids, u)
+        labels = recover_glare(labels, palette, ink_ids, sub_id, sil, u, line)
+        del line
 
     rejects: list = []
     masks = clean_inks([((labels == i) * 255).astype(np.uint8) for i in ink_ids],
                        sil, lab, u, rejects)
     masks = [fill_foreign_holes(m, lab, u) for m in masks]
+    if found:
+        masks = [drop_off_colour(m, lab, palette[i], palette[sub_id], u, rejects)
+                 for i, m in zip(ink_ids, masks)]
+        masks = [drop_fine_print(m, u, rejects) for m in masks]
     if cfg.circles:
         masks = [carve_rings(m, u) for m in masks]
 
@@ -510,7 +931,7 @@ def extract(path: str, cfg):
         "dropped_border": 0,
         "dropped_small": sum(1 for r in rejects if r["reason"] == "small"),
         "dropped_halo": sum(1 for r in rejects if r["reason"] == "halo"),
-        "dropped_contrast": sum(1 for r in rejects if r["reason"] == "low contrast"),
+        "dropped_contrast": sum(1 for r in rejects if r["reason"] in ("low contrast", "off colour")),
         "rejects": [r for r in rejects if r["bbox"]],
         "ink_fraction": float(sum((m > 0).mean() for m in masks)),
         "dpi": dpi,

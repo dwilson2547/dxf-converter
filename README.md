@@ -198,7 +198,7 @@ what's on screen without re-detecting, so hand edits are kept (and it's undoable
 | `--origin` | `bbox` | `bbox` starts geometry at (0,0); `page` keeps its place on the sheet |
 | `--source` | `scan` | `scan` for pen tracings; `photo` for colour photos (see Photo mode) |
 | `--fit-mm` | — | Scale so the largest dimension is this many mm. Overrides DPI |
-| `--colors` | `4` | Photo: colours to separate into, background included |
+| `--colors` | `0` (auto) | Photo: colours to separate into, background included. Auto finds the object, then as many colours as it has |
 | `--ink` | auto | Photo: trace this `#rrggbb` colour; repeatable |
 | `--square` | off | Photo: square up lettering |
 | `--no-circles` | — | Photo: keep circular contours as polylines |
@@ -227,11 +227,20 @@ python3 -m dxfconv.cli badge.webp --source photo --fit-mm 76 --square \
 Scan mode thresholds in grayscale, where red paint and a gold rim are the same mid-tone. Photo mode
 works in colour instead:
 
-- **One layer per ink.** Colours are clustered (k-means in Lab); the colour owning the image border
-  is background. By default every colour covering less than a third of the object is ink, and the
-  big areas — a painted field, a metal rim — are substrate. When a thin detail shares a colour
+- **The object first.** On a plain backdrop it is whatever differs from the border's colour, so a
+  white sign on white paper keeps its edge; on a busy one (wood, a tablecloth) GrabCut separates
+  it. Shadow left against a round rim is trimmed off by shape.
+- **One layer per ink.** The object's colours are clustered in Lab and shades of one colour merged,
+  so the number of colours comes from the photo (*Colours: Auto*; set a number to cluster the whole
+  photo into that many instead, without the object step's colour cleanup). The biggest colour is
+  the substrate, and so is any other big area (a metal rim) unless it is black. When a thin detail shares a colour
   cluster with a big area (sparkles the same tone as a gold rim), **pick** its colour: the
   eyedropper in the UI, `--ink '#rrggbb'` (repeatable) on the CLI. Picks add to what auto found.
+- **Glare is undone.** A reflection pushes black toward white, through greys nearer to some other
+  colour. Such pixels lie on the line from their ink to the substrate, so they go back to that ink
+  where the washed-out area is wider than an edge's blur and joins ink of that colour.
+- **Fine print is dropped**: lettering under about 10 source pixels high traces as blots. Use a
+  higher-resolution photo to keep it.
 - **Three cleanup rules** per ink: specks; *halo slivers* — the blended fringe along another
   colour's edge (or the object's own edge) that nearest-colour assignment hands to some third
   colour; and *low-contrast blobs* — shading on a shiny rim that drifted close to an ink colour but
@@ -342,8 +351,8 @@ Check what's running with `curl https://dxf-converter.danwils.com/api/version`.
 
 ## Status
 
-3.4.0: signs in colour (coloured 3MF); 3.3.1: stencil offset 0 for tracing; 3.3.0: faded breaks mended; quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
-compare, admin panel; scan and photo modes; 222 tests passing (plus one opt-in test against the real bucket).
+3.6.0: automatic colours, busy backdrops and glare in photo mode; 3.4.0: signs in colour (coloured 3MF); 3.3.1: stencil offset 0 for tracing; 3.3.0: faded breaks mended; quilt stencils (3MF); PDF input; public, with authentik sign-in and per-visitor limits; saved scans with versions and
+compare, admin panel; scan and photo modes; 232 tests passing (plus one opt-in test against the real bucket).
 Where it's heading (signs, a guided flow): [`docs/plans/2026-12-12-print-workflow.md`](docs/plans/2026-12-12-print-workflow.md).
 
 Nothing persists across a restart — uploads live in a temp directory (an `emptyDir` in the

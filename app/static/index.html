@@ -203,13 +203,13 @@ try {
 
             <div id="photoOpts">
               <label>Colours <span class="val" id="colorsVal"></span>
-                <input type="range" id="colors" min="2" max="8" step="1"></label>
+                <input type="range" id="colors" min="1" max="8" step="1"></label>
               <div class="inks">
                 <span class="k">Inks</span>
                 <span id="inkChips" class="chips"></span>
                 <button id="pickInk" class="btn ghost small" title="Click a colour on the image">Pick</button>
               </div>
-              <p class="hint" id="inkHint">Auto: every colour smaller than a third of the object. Pick colours when a thin detail is lumped in with a big area.</p>
+              <p class="hint" id="inkHint">Auto: every colour except the one they're printed on. Pick colours when a thin detail is lumped in with a big area.</p>
               <label class="chk"><input type="checkbox" id="circles"> True circles</label>
               <label class="chk"><input type="checkbox" id="square"> Square up lettering</label>
               <details>

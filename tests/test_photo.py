@@ -245,3 +245,125 @@ def test_fill_foreign_holes_is_fast_on_a_big_shape_with_many_holes():
     assert time.time() - t < 5
     assert all(out[y, x] == 255 for x, y in foreign)
     assert all(out[y, x] == 0 for x, y in counters)
+
+
+# --- automatic detection on photographed signs --------------------------------
+# Each of these failed on a real sign before 3.6.0.
+
+BLACK, GREEN, WHITE = (12, 12, 12), (40, 90, 20), (225, 225, 225)
+SRED = (10, 10, 190)
+
+
+def sign(tmp_path, backdrop="plain", glare=False, rim=True):
+    """A round white sign: black rim and block letters, red panel, green bar."""
+    h, w = 560, 600
+    if backdrop == "plain":
+        img = np.full((h, w, 3), 255, np.uint8)
+    else:                                   # planks over a striped cloth
+        img = np.zeros((h, w, 3), np.uint8)
+        for x in range(0, w, 40):
+            img[:, x:x + 40] = (40 + x % 27, 105 + x % 31, 160 + x % 37)
+        for x in range(0, w, 60):
+            img[430:, x:x + 30] = (205, 215, 220)
+            img[430:, x + 30:x + 60] = (90, 130, 165)
+    c = (300, 270)
+    cv2.circle(img, c, 220, BLACK if rim else WHITE, -1, cv2.LINE_AA)
+    cv2.circle(img, c, 205, WHITE, -1, cv2.LINE_AA)
+    for x in (170, 230, 290, 350):          # four block letters
+        cv2.rectangle(img, (x, 150), (x + 40, 200), BLACK, -1)
+    cv2.rectangle(img, (170, 230), (430, 360), SRED, -1)
+    cv2.rectangle(img, (270, 250), (330, 340), WHITE, -1)
+    cv2.rectangle(img, (278, 258), (322, 332), GREEN, -1)
+    if glare:                               # washes out the first letter's top
+        a = np.zeros((h, w, 1), np.float32)
+        a[140:172, 160:220] = 0.62
+        img = (img * (1 - a) + 225 * a).astype(np.uint8)
+    img = cv2.GaussianBlur(img, (3, 3), 0.8)
+    rng = np.random.default_rng(2)
+    noise = rng.normal(0, 2, img.shape)
+    img = np.clip(img + (noise if backdrop != "plain" else noise * (img < 250)),
+                  0, 255).astype(np.uint8)
+    path = str(tmp_path / f"sign_{backdrop}_{glare}.png")
+    cv2.imwrite(path, img)
+    return path
+
+
+def detect(path, tmp_path, **kw):
+    r = convert(path, str(tmp_path / "s.dxf"), Config(source="photo", **kw))
+    px = r["preprocess"]["px_per_mm"]
+    doc = ezdxf.readfile(str(tmp_path / "s.dxf"))
+    return r, doc, px
+
+
+def ink_like(r, bgr):
+    from dxfconv import photo
+    want = photo.hex_to_lab("#%02x%02x%02x" % bgr[::-1])
+    inks = r["preprocess"]["palette"]["inks"]
+    d = [np.linalg.norm(photo.hex_to_lab(i) - want) for i in inks]
+    assert min(d) < 25, (inks, bgr)
+    return f"INK{int(np.argmin(d)) + 1}"
+
+
+@pytest.mark.parametrize("backdrop", ["plain", "busy"])
+def test_sign_gets_a_layer_per_printed_colour(tmp_path, backdrop):
+    r, doc, _ = detect(sign(tmp_path, backdrop), tmp_path)
+    layers = {ink_like(r, c) for c in (BLACK, GREEN, SRED)}
+    assert layers == {"INK1", "INK2", "INK3"}, "three inks, none lumped together"
+    assert len(r["preprocess"]["palette"]["inks"]) == 3
+    assert len(entities(doc, layer=ink_like(r, GREEN))) == 1
+    # Rim (two edges) and four letters; nothing traced off the backdrop.
+    assert len(entities(doc, layer=ink_like(r, BLACK))) == 6
+
+
+def test_busy_backdrop_stays_out_of_the_silhouette(tmp_path):
+    r, doc, px = detect(sign(tmp_path, "busy"), tmp_path)
+    outline = entities(doc, "CIRCLE", "OUTLINE")
+    assert len(outline) == 1
+    assert outline[0].dxf.radius * px == pytest.approx(220, abs=3)
+
+
+def test_white_sign_on_white_paper_keeps_its_edge(tmp_path):
+    r, doc, px = detect(sign(tmp_path, rim=False), tmp_path)
+    outline = entities(doc, "CIRCLE", "OUTLINE")
+    assert len(outline) == 1
+    assert outline[0].dxf.radius * px == pytest.approx(220, abs=2)
+
+
+def test_ink_washed_out_by_glare_stays_whole(tmp_path):
+    r, doc, px = detect(sign(tmp_path, glare=True), tmp_path)
+    letters = [np.array(e.get_points("xy")) * px
+               for e in entities(doc, "LWPOLYLINE", ink_like(r, BLACK))]
+    assert len(letters) == 4
+    for p in letters:
+        assert np.ptp(p[:, 0]) == pytest.approx(41, abs=3)
+        assert np.ptp(p[:, 1]) == pytest.approx(51, abs=3)
+
+
+def test_picking_an_ink_keeps_the_automatic_cleanup(tmp_path):
+    r, doc, _ = detect(sign(tmp_path, "busy", glare=True), tmp_path, inks=["#0c0c0c"])
+    assert len(r["preprocess"]["palette"]["inks"]) == 1
+    assert len(entities(doc, layer="INK1")) == 6
+
+
+def test_a_set_number_of_colours_is_still_honoured(tmp_path):
+    r, _, _ = detect(sign(tmp_path), tmp_path, colors=4)
+    assert len(r["preprocess"]["palette"]["colors"]) == 4
+
+
+def test_oval_letter_is_not_shaved():
+    """An O a little off round has nothing attached to cut free."""
+    from dxfconv import photo
+    m = np.zeros((400, 400), np.uint8)
+    cv2.ellipse(m, (200, 200), (100, 95), 0, 0, 360, 255, -1)
+    cv2.ellipse(m, (200, 200), (55, 52), 0, 0, 360, 0, -1)
+    assert np.array_equal(photo.carve_rings(m, 4), m)
+
+
+def test_ellipse_fit_accepts_a_tilted_disc_and_rejects_a_square():
+    t = np.linspace(0, 2 * np.pi, 400, endpoint=False)
+    e = shapes.fit_ellipse(np.column_stack([100 + 80 * np.cos(t), 90 + 76 * np.sin(t)]), 1.0)
+    assert sorted(e[2:4]) == pytest.approx([76, 80], abs=0.3)
+    s = np.linspace(0, 100, 100)
+    sq = np.vstack([np.column_stack(v) for v in
+                    ((s, 0 * s), (0 * s + 100, s), (s[::-1], 0 * s + 100), (0 * s, s[::-1]))])
+    assert shapes.fit_ellipse(sq, 1.0) is None

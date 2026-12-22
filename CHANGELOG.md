@@ -4,6 +4,30 @@ Each release is a git tag `vX.Y.Z` and a Docker image `dwilson2547/dxf-converter
 (`:latest` points at the newest release). The cluster runs the version pinned in
 `helm/dxf-converter/values.yaml` — bump `image.tag` there to roll out a release.
 
+## 3.6.0 — 2026-12-22
+
+Photo detection, tuned on two Texaco signs whose results needed redrawing by hand: one photographed
+on a striped cloth against wood, one glossy with a reflection across the lettering.
+
+### Added
+- **Colours: Auto**, the new default (`--colors 0`). The number of colours comes from the object
+  instead of a fixed 4, which lumped green in with black. Setting a number works as before.
+- **Busy backdrops.** The object is separated from its background first (GrabCut), so wood and cloth
+  no longer end up in the silhouette or use up colours. A white sign on white paper keeps a smooth edge.
+- **Glare recovery.** Black washed out by a reflection is traced as black, not cut off or handed to
+  another colour.
+- Round shapes seen slightly from the side trace as smooth ellipses.
+
+### Changed
+- Black is an ink however much of the object it covers.
+- Lettering under about 10 source pixels high is dropped: it only ever traced as blots.
+- Picking an ink adds to the automatic colours, with the same cleanup.
+
+### Fixed
+- A slightly oval letter (an O) no longer has a crescent cut off its side.
+
+Scans saved before this keep *Colours: 4*; slide it to *Auto* and Re-detect to get the new detection.
+
 ## 3.5.2 — 2026-12-18
 
 ### Changed

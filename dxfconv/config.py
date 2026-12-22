@@ -31,12 +31,13 @@ class Config:
     (e.g. the outer diameter of a badge) and put it here. Overrides DPI."""
 
     # --- photo mode --------------------------------------------------------
-    colors: int = 4
-    """How many colours to separate the photo into, background included."""
+    colors: int = 0
+    """How many colours to separate the photo into, background included.
+    Below 2 = auto: find the object, then as many colours as it has."""
 
     inks: list[str] = field(default_factory=list)
-    """Ink colours to trace, as #rrggbb. Empty means auto: every colour that
-    covers less than a third of the object. Pick them when auto lumps a thin
+    """Ink colours to trace, as #rrggbb. Empty means auto: every colour but
+    the one they are printed on (and other big areas, unless black). Pick them when auto lumps a thin
     detail in with a big area of similar colour."""
 
     circles: bool = True

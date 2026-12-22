@@ -73,6 +73,34 @@ def circle_points(cx: float, cy: float, r: float, n: int = 0) -> np.ndarray:
     return np.column_stack([cx + r * np.cos(t), cy + r * np.sin(t)])
 
 
+def fit_ellipse(pts: np.ndarray, tol: float, max_ratio: float = 1.25):
+    """(cx, cy, semi_a, semi_b, angle_rad) when a contour is an ellipse close
+    to a circle: 95% of it within tol. None otherwise."""
+    import cv2
+    pts = np.asarray(pts, float)
+    keep = pts
+    for _ in range(4):
+        if len(keep) < 0.8 * len(pts):
+            return None
+        (cx, cy), (d1, d2), deg = cv2.fitEllipse(keep.astype(np.float32))
+        a, b, th = d1 / 2, d2 / 2, np.radians(deg)
+        if not np.isfinite([cx, cy, a, b]).all() or min(a, b) < 8 * tol \
+                or max(a, b) > max_ratio * min(a, b):
+            return None
+        x, y = pts[:, 0] - cx, pts[:, 1] - cy
+        p, q = x * np.cos(th) + y * np.sin(th), -x * np.sin(th) + y * np.cos(th)
+        # Near-circular, so the radial error is the distance to within 2%.
+        res = np.abs(np.hypot(p / a, q / b) - 1) * np.hypot(p, q)
+        keep = pts[res < 1.5 * tol]
+    return (cx, cy, a, b, th) if (res < tol).mean() >= 0.95 else None
+
+
+def ellipse_points(cx, cy, a, b, th) -> np.ndarray:
+    p = circle_points(0, 0, 1, int(np.clip(max(a, b) / 4, 72, 360))) * (a, b)
+    c, s = np.cos(th), np.sin(th)
+    return p @ np.array([[c, s], [-s, c]]) + (cx, cy)
+
+
 # --- squaring up ------------------------------------------------------------
 
 def _exact_kinds(p: np.ndarray, eps: float = 1e-9) -> list:

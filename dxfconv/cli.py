@@ -37,7 +37,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     g = p.add_argument_group("photo mode")
     g.add_argument("--colors", type=int, default=d.colors,
-                   help="colours to separate into, background included")
+                   help="colours to separate into, background included; "
+                        "0 (default) finds the object and its colours by itself")
     g.add_argument("--ink", action="append", default=[], metavar="#RRGGBB",
                    help="trace this colour (repeatable); default picks automatically")
     g.add_argument("--no-circles", dest="circles", action="store_false",

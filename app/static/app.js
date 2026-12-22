@@ -43,7 +43,7 @@ const PHOTO_SETTINGS = ['colors', 'upsample'];
 const PHOTO_FLAGS = ['circles', 'square'];
 
 const DEFAULTS = {
-  colors: 4, circles: true, square: false, upsample: 0, threshold_value: 200,
+  colors: 1, circles: true, square: false, upsample: 0, threshold_value: 200,
   mode: 'outline', min_length_mm: 6, border_margin_mm: 3, simplify_mm: 0.05,
   smooth_mm: 0.6, threshold: 'otsu', flatten_mm: 3, close_gaps_mm: 0,
   mend_breaks_mm: 1, min_area_mm2: 0.3, prune_spur_mm: 1.5,
@@ -1216,7 +1216,7 @@ function syncLabels() {
   $('thresholdValueVal').textContent = $('threshold_value').value;
   $('thresholdValueRow').hidden = $('threshold').value !== 'fixed';
   $('modeHint').textContent = MODE_HINT[$('mode').value];
-  $('colorsVal').textContent = $('colors').value;
+  $('colorsVal').textContent = +$('colors').value < 2 ? 'Auto' : $('colors').value;
   const photo = $('source').value === 'photo';
   $('photoOpts').hidden = !photo;
   $('scanOpts').hidden = photo;

@@ -44,7 +44,7 @@ _room_lock = threading.Lock()
 class Settings(BaseModel):
     source: str = "scan"
     fit_mm: float | None = None
-    colors: int = 4
+    colors: int = 0             # below 2 = auto
     inks: list[str] = []
     circles: bool = True
     square: bool = False
